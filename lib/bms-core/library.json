@@ -1,0 +1,7 @@
+{
+  "name": "bms-core",
+  "version": "0.0.1",
+  "description": "PolyBMS shared core: CAN transport backends (TWAI / MCP2515 / MCP2518FD), CRC8, logging. UI- and board-agnostic. Slave-protocol drivers, module model, and telemetry move here as the merge progresses.",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}
