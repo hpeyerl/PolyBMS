@@ -15,7 +15,7 @@ lib/bms-core/        shared, UI- and board-agnostic (a PlatformIO library)
   can/               ICanBackend + TWAI / MCP2515 / MCP2518FD
   CRC8, Logger       utilities
   (coming) model/    BMSModule (variable geometry), BMSModuleManager
-  (coming) slaves/   one driver per protocol (i3, mini-e, phev, tesla, chrysler)
+  (coming) slaves/   one driver per protocol (i3, mini-e, phev, tesla)
   (coming) source/   ModuleSource: CAN dialect vs serial, fills the module pool
   (coming) telemetry/ Victron/SimpBMS TX + SDO server
 src/                 the "headless" app (CAN + WiFi/web + serial console)
