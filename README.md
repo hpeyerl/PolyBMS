@@ -6,7 +6,7 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 Merge prototype of two lineages:
 - `bmw-i3-bms-tcan485` (hpeyerl) - multi-bus CAN acquisition, per-bus slave variant,
   compile-time board table, CANopen SDO server.
-- `M5Dial-BMS` (robertwa1974 / hpeyerl) - Tesla / PHEV / Chrysler slave drivers, LVGL UI.
+- `M5Dial-BMS` (robertwa1974) - Tesla / PHEV / Chrysler slave drivers, LVGL UI.
 
 See `docs/ARCHITECTURE.md` for the design and merge staging.
 

@@ -37,7 +37,7 @@ citation (see the note at the end).
 - **hpeyerl / bmw-i3-bms-tcan485** - multi-bus CAN acquisition (`ICanBackend` with
   TWAI / MCP2515 / MCP2518FD), per-bus slave variant, compile-time board table,
   CANopen SDO server for the evj55 dashboard.
-- **robertwa1974 / M5Dial-BMS** (and hpeyerl's fork) - Tesla / BMW PHEV / Chrysler
+- **robertwa1974 / M5Dial-BMS** - Tesla / BMW PHEV / Chrysler
   slave drivers, the LVGL M5Dial UI, and the CMU-type selection model.
 
 ## Provenance note (why this file is careful)
