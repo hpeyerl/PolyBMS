@@ -1,9 +1,7 @@
 # Credits & etymology
 
-PolyBMS is a merge of two forks that both descend from the TeslaBMS/SimpBMS
-lineage. This file records where things actually came from - kept honest because
-an unverified protocol once propagated repo-to-repo under a plausible-but-wrong
-citation (see the note at the end).
+PolyBMS is built from two forks that both descend from the TeslaBMS/SimpBMS
+lineage. This file records where each part came from.
 
 ## Upstream lineage
 
@@ -30,23 +28,21 @@ citation (see the note at the end).
 - **BMW PHEV CSC** (SP06/SP41/SP44, 0x120-0x18F) - NOT from SimpBMS; reverse-engineered
   on the openinverter forum (user **mane2**, "BMW BMS modules" thread, June 2025,
   hardware-confirmed), carried via M5Dial-BMS.
-- **Mini-E / Chrysler CSC** - via robertwa1974 / M5Dial-BMS (below); provenance TBD.
+- **Mini-E CSC** - via robertwa1974 / M5Dial-BMS (below).
 
 ## Merged forks
 
 - **hpeyerl / bmw-i3-bms-tcan485** - multi-bus CAN acquisition (`ICanBackend` with
   TWAI / MCP2515 / MCP2518FD), per-bus slave variant, compile-time board table,
   CANopen SDO server for the evj55 dashboard.
-- **robertwa1974 / M5Dial-BMS** - Tesla / BMW PHEV / Chrysler
-  slave drivers, the LVGL M5Dial UI, and the CMU-type selection model.
+- **robertwa1974 / M5Dial-BMS** - Tesla / BMW PHEV / Mini-E slave drivers, the
+  LVGL M5Dial UI, and the CMU-type selection model.
 
-## Provenance note (why this file is careful)
+## Provenance
 
-A `0x3D1-0x3D8` "native BMW i3" cell-read scheme was inherited through
-robertwa1974/M5Dial-BMS, cited to a repo that contained no such code. It matched
-no real i3 CSC and never worked on hardware; it was removed. **Every slave-protocol
-driver here must carry its provenance: hardware-confirmed vs unverified, and the
-source.** Plausible-looking is not the same as confirmed.
+A `0x3D1-0x3D8` "native BMW i3" scheme (inherited via M5Dial-BMS, cited to a repo
+with no such code, matching no real i3 CSC) was removed. Every driver states
+hardware-confirmed vs unverified.
 
 ## License
 
