@@ -28,6 +28,7 @@ PackManager::PackManager()
     lowestPackVolt  = 1000.0f;
     highestPackVolt = 0.0f;
     numFoundModules = 0;
+    seriesCellCount = 0;
     lastValidMs     = 0;
     Pstring         = 1;
     batteryID       = 1;
@@ -102,6 +103,11 @@ const char *PackManager::getSourceLabel(uint8_t sourceId) const
     return "";
 }
 
+void PackManager::setSlaveLabel(int handle, const char *label)
+{
+    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setLocalLabel(label);
+}
+
 // ---------------------------------------------------------------------------
 // recomputePack - aggregate the current pool into pack-level values.
 // Call once per cycle after sources have serviced. Geometry-neutral.
@@ -120,6 +126,7 @@ void PackManager::recomputePack()
     float    lo         = 9999.0f;
     float    hi         = 0.0f;
     int      nfound     = 0;
+    int      ncfound    = 0;   // total cells across live modules (series count)
     uint32_t newestSeen = 0;
 
     for (int x = 1; x <= allocCount; x++) {
@@ -133,6 +140,7 @@ void PackManager::recomputePack()
         // Module voltage = sum of its own cells (geometry-neutral).
         float modV = 0.0f;
         int   nc   = modules[x].getNumCells();
+        ncfound += nc;
         for (int c = 0; c < nc; c++) modV += modules[x].getCellVoltage(c);
         modules[x].setModuleVoltage(modV);
 
@@ -163,6 +171,7 @@ void PackManager::recomputePack()
     lowCellVolt     = lo;
     highCellVolt    = hi;
     numFoundModules = nfound;
+    seriesCellCount = (Pstring > 1) ? (ncfound / Pstring) : ncfound;
     lastValidMs     = newestSeen ? newestSeen : now;
 
     if (packVolt > highestPackVolt) highestPackVolt = packVolt;
@@ -228,6 +237,7 @@ float PackManager::getPackVoltage()    const { return packVolt; }
 float PackManager::getLowCellVolt()    const { return (lowCellVolt < 9999.0f) ? lowCellVolt : 0.0f; }
 float PackManager::getHighCellVolt()   const { return highCellVolt; }
 int   PackManager::getNumModules()     const { return numFoundModules; }
+int   PackManager::getSeriesCellCount() const { return seriesCellCount; }
 int   PackManager::getPoolCount()      const { return allocCount; }
 uint32_t PackManager::packDataAgeMs()  const { return lastValidMs ? (millis() - lastValidMs) : 0xFFFFFFFFu; }
 bool  PackManager::isFaultedState()    const { return isFaulted; }

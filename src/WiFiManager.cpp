@@ -19,6 +19,7 @@
 #include "WiFiManager.h"
 #include "CANManager.h"
 #include "bms_config.h"
+#include "board_config.h"   // kNumBuses (per-bus interface config UI)
 #include "pool/PackManager.h"
 #include "Logger.h"
 #include <WiFi.h>
@@ -79,7 +80,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawhtml(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BMW i3 BMS</title>
+<title>PolyBMS</title>
 <style>
 :root{--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--sub:#94a3b8;--border:#334155}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -124,7 +125,7 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
 </style>
 </head>
 <body>
-<h1>&#9889; BMW i3 BMS</h1>
+<h1>&#9889; PolyBMS</h1>
 <div class="tabs">
   <div class="tab active" onclick="show('pack',this)">Pack</div>
   <div class="tab" onclick="show('can',this)">CAN</div>
@@ -157,7 +158,7 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
   <div class="sf">
     <h4>Pack Topology</h4>
     <div class="sgrid">
-      <div class="sfield"><label>Modules in Series</label><input id="numSeries" type="number"></div>
+      <div class="sfield"><label>Modules in Series (V-limit scaling)</label><input id="numSeries" type="number"></div>
       <div class="sfield"><label>Strings in Parallel</label><input id="numParallel" type="number"></div>
       <div class="sfield"><label>SoC 0% V/module</label><input id="socLo" type="number" step="0.1"></div>
       <div class="sfield"><label>SoC 100% V/module</label><input id="socHi" type="number" step="0.1"></div>
@@ -175,11 +176,16 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
   <div class="sf">
     <h4>Connectivity</h4>
     <div class="sgrid">
-      <div class="sfield"><label>SimpBMS Battery ID</label><input id="batteryID" type="number"></div>
+      <div class="sfield"><label>Battery ID (CAN node)</label><input id="batteryID" type="number"></div>
       <div class="sfield"><label>Log Level (0=debug 4=off)</label><input id="logLevel" type="number"></div>
       <div class="sfield"><label>Charger CAN ID (hex)</label><input id="chargerHeartbeatID"></div>
       <div class="sfield"><label>CAN Inhibit (0/1)</label><input id="canInhibitEnabled" type="number"></div>
     </div>
+  </div>
+  <div class="sf">
+    <h4>Interfaces</h4>
+    <div id="busrows" class="sgrid"></div>
+    <div class="sfield" style="margin-top:.5rem"><label>Vehicle bus (SimpBMS/charger TX)</label><select id="vehicleBus"></select></div>
   </div>
   <div style="display:flex;gap:.5rem;margin-top:.5rem">
     <button onclick="saveSettings()">Save Settings</button>
@@ -234,7 +240,7 @@ async function fetchData(){
         cells+=`<div class="cell"><span class="cn">C${i+1}</span><span class="cv ${vc(v)}">${v.toFixed(3)}</span><div class="bar"><div class="bf" style="width:${barPct(v)}%;background:${v<3.0?'#ef4444':v<3.3?'#f59e0b':'#22c55e'}"></div></div></div>`;
       });
       m.innerHTML+=`<div class="module${mod.faulted?' faulted':''}">
-        <h3><span>Module #${mod.addr}${mod.src?` <span class="src">${mod.src}</span>`:''}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
+        <h3><span class="src">${mod.src||'?'}${mod.slave?':'+mod.slave:' #'+mod.addr}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
         <div class="cells">${cells}</div>
         <div class="temps">T1: ${mod.t1.toFixed(1)}C &nbsp; T2: ${mod.t2.toFixed(1)}C${mod.faulted?' &nbsp; <span class="err">[FAULT]</span>':''}</div>
       </div>`;
@@ -265,6 +271,17 @@ async function fetchSettings(){
   });
   const chg=document.getElementById('chargerHeartbeatID');
   if(chg) chg.value='0x'+((d.chargerHeartbeatID||0x305).toString(16).toUpperCase());
+  // Per-bus CSC variant + vehicle bus (built from the live bus count)
+  const VAR={3:'None',2:'BMW i3',1:'Mini-E'};
+  const bv=d.busVariant||[]; const nb=d.numBuses||bv.length;
+  const rows=document.getElementById('busrows'); rows.innerHTML='';
+  for(let b=0;b<nb;b++){
+    const cur=bv[b]!==undefined?bv[b]:3;
+    let opts=''; [3,2,1].forEach(v=>{opts+=`<option value="${v}"${v===cur?' selected':''}>${VAR[v]}</option>`;});
+    rows.innerHTML+=`<div class="sfield"><label>CAN${b} CSC variant</label><select class="busvar" data-bus="${b}">${opts}</select></div>`;
+  }
+  const vb=document.getElementById('vehicleBus'); vb.innerHTML='';
+  for(let b=0;b<nb;b++){ vb.innerHTML+=`<option value="${b}"${b===(d.vehicleBus||0)?' selected':''}>CAN${b}</option>`; }
 }
 
 async function saveSettings(){
@@ -281,6 +298,8 @@ async function saveSettings(){
     logLevel:     parseInt(document.getElementById('logLevel').value),
     canInhibitEnabled: parseInt(document.getElementById('canInhibitEnabled').value),
     chargerHeartbeatID: parseInt(document.getElementById('chargerHeartbeatID').value,16),
+    vehicleBus: parseInt(document.getElementById('vehicleBus').value),
+    busVariant: [...document.querySelectorAll('.busvar')].sort((a,b)=>a.dataset.bus-b.dataset.bus).map(s=>parseInt(s.value)),
   };
   const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
@@ -377,6 +396,7 @@ bool WiFiManager::begin()
             JsonObject mo = mods.add<JsonObject>();
             mo["addr"]    = m.getAddress();   // real module address (handle is just a slot)
             mo["src"]     = bms.getSourceLabel(m.getBus());  // e.g. "CAN0" / "UART0"
+            mo["slave"]   = m.getLocalLabel();               // source's own id, e.g. "CSC5"
             mo["voltage"] = m.getModuleVoltage();
             mo["t1"]      = m.getTemperature(0);
             mo["t2"]      = m.getTemperature(1);
@@ -431,6 +451,10 @@ bool WiFiManager::begin()
         doc["wifiEnabled"]        = (bool)settings.wifiEnabled;
         doc["canInhibitEnabled"]  = (bool)settings.canInhibitEnabled;
         doc["chargerHeartbeatID"] = (int)settings.chargerHeartbeatID;
+        doc["vehicleBus"]         = (int)settings.vehicleBus;
+        doc["numBuses"]           = kNumBuses;
+        JsonArray bv = doc["busVariant"].to<JsonArray>();
+        for (int b = 0; b < kNumBuses; b++) bv.add((int)settings.busVariant[b]);
         String json; serializeJson(doc, json);
         req->send(200, "application/json", json);
     });
@@ -464,6 +488,9 @@ bool WiFiManager::begin()
             setU8("logLevel",    settings.logLevel,     0, 4);
             if(!j["canInhibitEnabled"].isNull()){ settings.canInhibitEnabled=(j["canInhibitEnabled"].as<int>()!=0)?1:0; changed=true; }
             if(!j["chargerHeartbeatID"].isNull()){ int v=j["chargerHeartbeatID"]; if(v>0&&v<=0x7FF){settings.chargerHeartbeatID=(uint32_t)v;changed=true;} }
+            if(!j["vehicleBus"].isNull()){ int v=j["vehicleBus"]; if(v>=0&&v<kNumBuses){settings.vehicleBus=(uint8_t)v;changed=true;} }
+            JsonArray bv=j["busVariant"].as<JsonArray>();
+            if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=CSC_VARIANT_MINIE&&vv<=CSC_VARIANT_NONE){ settings.busVariant[b]=(uint8_t)vv; changed=true; } } b++; } }
             if(changed){ settingsSave(settings); }
             req->send(200,"application/json",changed?"{\"ok\":true}":"{\"ok\":false,\"error\":\"no valid fields\"}");
         }

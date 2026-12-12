@@ -2,6 +2,7 @@
 // CanI3Source.cpp - BMW i3 CAN acquisition (see CanI3Source.h).
 // =============================================================================
 #include "CanI3Source.h"
+#include <stdio.h>
 #include "CANManager.h"
 #include "bms_config.h"
 #include "pool/ModulePool.h"
@@ -17,6 +18,12 @@ void CanI3Source::service()
 
         int h = pool_->upsertModule((uint8_t)b, (uint16_t)a, BMW_I3_CELLS_PER_MOD, 2);
         if (h < 0) continue;
+
+        // The i3 CSC id is (address - 1); the source owns this naming so the UI
+        // can show "<bus>:CSCn" without any i3 knowledge of its own.
+        char lbl[12];
+        snprintf(lbl, sizeof(lbl), "CSC%d", a - 1);
+        pool_->setSlaveLabel(h, lbl);
 
         for (int c = 0; c < BMW_I3_CELLS_PER_MOD; c++)
             pool_->setCell(h, (uint8_t)c, d.cellV[c]);

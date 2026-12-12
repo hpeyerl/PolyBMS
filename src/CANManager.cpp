@@ -581,10 +581,14 @@ void CANManager::sendBatterySummary()
     float avgT    = bms.getAvgTemperature();
     bool  faulted = bms.isFaultedState();
     bool  packStale = (bms.packDataAgeMs() > PACK_STALE_TX_MS);
-    // Configured series count - scales per-cell-group setpoints to pack voltage
-    // limits (0x351). Stays the CONFIGURED count: a dropped module must not lower
-    // the charge-voltage limit.
-    int   ns      = settings.numSeries > 0 ? settings.numSeries : BMS_NUM_SERIES;
+    // Series-cell count for scaling the per-cell setpoints to pack voltage limits
+    // (0x351). This must be the number of CELLS in series (~120), derived from the
+    // detected pool - NOT the module count. The pool HOLDs its last-good count
+    // through a dropout, so this stays stable. Falls back to the configured
+    // numSeries only before any module has been seen.
+    int   seriesCells = bms.getSeriesCellCount();
+    if (seriesCells <= 0)
+        seriesCells = settings.numSeries > 0 ? settings.numSeries : BMS_NUM_SERIES;
     // Report the pack's own SoC (detected-module based) so the vehicle-facing
     // value matches the web/console, rather than recomputing off settings.numSeries.
     float socPer  = bms.getSoCPercent();
@@ -607,9 +611,9 @@ void CANManager::sendBatterySummary()
     data[6]=maxTK&0xFF; data[7]=(maxTK>>8)&0xFF;
     if (!packStale) sendFrame(vbus, 0x373, data, 8);
 
-    // 0x351
-    int16_t cvh = (int16_t)(settings.OverVSetpoint  * ns * 10.0f);
-    int16_t cvl = (int16_t)(settings.UnderVSetpoint * ns * 10.0f);
+    // 0x351 - charge/discharge voltage limits. Per-cell setpoint * series cells.
+    int16_t cvh = (int16_t)(settings.OverVSetpoint  * seriesCells * 10.0f);
+    int16_t cvl = (int16_t)(settings.UnderVSetpoint * seriesCells * 10.0f);
     int16_t ccl = 500, dcl = 1000;
     data[0]=cvh&0xFF; data[1]=(cvh>>8)&0xFF; data[2]=ccl&0xFF; data[3]=(ccl>>8)&0xFF;
     data[4]=dcl&0xFF; data[5]=(dcl>>8)&0xFF; data[6]=cvl&0xFF; data[7]=(cvl>>8)&0xFF;

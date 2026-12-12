@@ -50,6 +50,10 @@ public:
     int  getAddress() const;
     void setBus(int b);
     int  getBus() const;
+    // Human label the SOURCE gives this slave (e.g. "CSC5", "S3"). The source owns
+    // the naming so the core/UI stay dialect-agnostic. Empty until a source sets it.
+    void        setLocalLabel(const char *s);
+    const char *getLocalLabel() const;
     bool isExisting() const;
     void setExists(bool ex);
 
@@ -83,6 +87,7 @@ private:
     int     sensorSel;     // 0 = avg, 1 = TS1, 2 = TS2
     uint8_t moduleAddress;
     uint8_t busIndex;      // CAN bus this module is on (0-based)
+    char    localLabel[12]; // source-given slave label (e.g. "CSC5"); "" if unset
     uint8_t numCells;      // active cells (0 until a slave sets geometry)
     uint8_t numTemps;      // active temperature sensors
 };

@@ -18,6 +18,7 @@ BMSModule::BMSModule()
     sensorSel     = 0;
     moduleAddress = 0;
     busIndex      = 0;
+    localLabel[0] = '\0';
     numCells      = 0;   // set by the module's slave driver
     numTemps      = 0;
 }
@@ -28,6 +29,12 @@ BMSModule::BMSModule()
 void BMSModule::setAddress(int addr)      { moduleAddress = (uint8_t)addr; }
 void BMSModule::setBus(int b)             { busIndex = (uint8_t)b; }
 int  BMSModule::getBus() const            { return busIndex; }
+void BMSModule::setLocalLabel(const char *s) {
+    if (!s) { localLabel[0] = '\0'; return; }
+    strncpy(localLabel, s, sizeof(localLabel) - 1);
+    localLabel[sizeof(localLabel) - 1] = '\0';
+}
+const char *BMSModule::getLocalLabel() const { return localLabel; }
 void BMSModule::setExists(bool ex)        { exists = ex; }
 void BMSModule::setNumCells(int n)        { numCells = (n > 0 && n <= BMS_MAX_CELLS) ? (uint8_t)n : BMS_MAX_CELLS; }
 int  BMSModule::getNumCells() const       { return numCells; }

@@ -34,6 +34,7 @@ public:
     void markSeen(int handle, uint32_t lastSeenMs)      override;
     void setFlags(int handle, uint32_t flags)           override;
     void setSourceLabel(uint8_t sourceId, const char *label) override;
+    void setSlaveLabel(int handle, const char *label) override;
 
     // UI/log label for a sourceId ("" if the source never registered one).
     const char *getSourceLabel(uint8_t sourceId) const;
@@ -54,6 +55,10 @@ public:
     float   getLowCellVolt()      const;
     float   getHighCellVolt()     const;
     int     getNumModules()       const;   // ALIVE modules in the last pass
+    // Total cells in series across the live pack (sum of each module's cell
+    // count, divided by parallel strings). This is the real series count the
+    // vehicle voltage limits (0x351) must scale by - NOT the module count.
+    int     getSeriesCellCount()  const;
     int     getPoolCount()        const;   // allocated slots (iteration bound for getModule())
     bool    isFaultedState()      const;
     // ms since the last pass that had >=1 live module (0xFFFFFFFF if never valid).
@@ -96,6 +101,7 @@ private:
     float     lowestPackVolt;
     float     highestPackVolt;
     int       numFoundModules;
+    int       seriesCellCount;   // sum of live modules' cells / parallel strings
     uint32_t  lastValidMs;    // millis() of newest module data in last good pass
     int       Pstring;
     int       batteryID;

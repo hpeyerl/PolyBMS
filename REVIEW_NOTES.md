@@ -235,24 +235,46 @@ here. Builds green on t_2can_fd (2-bus, MCP compiled) and t_can485 (1-bus, no MC
 NOT ported (bmwi3-local): CAN-liveness reboot-suppress (debug hack, restored there)
 and the web Log tab (optional).
 
-## UI nits (Herb, 2026-12-12 - for later, not during bringup)
+## UI nits (Herb, 2026-12-12)
 
-- [ ] Settings label "SimpBMS Battery ID": stale name, meaning unclear. It's the
-  CANopen/SimpBMS node/battery id (settings.batteryID). Rename to something honest or
-  drop if unused on this build.
-- [ ] Web page title/header still says "BMW i3 BMS" - should be "PolyBMS".
-- [ ] Settings "Modules in series" (settings.numSeries): questionable that it's a
-  user-editable field now that the pack count is auto-detected. NOTE it is NOT fully
-  vestigial - still scales the 0x351 charge/discharge VOLTAGE LIMIT setpoints
-  (per-cell-group setpoint * numSeries). Decide: keep (relabel as "cells in series for
-  voltage limits") vs derive. Don't just delete - breaks 0x351 scaling.
+- [DONE 2026-12-12] "SimpBMS Battery ID" -> "Battery ID (CAN node)".
+- [DONE 2026-12-12] Web title/header "BMW i3 BMS" -> "PolyBMS".
+- [DONE 2026-12-12] Per-module card now shows "<source>:<slave>" e.g. "CAN0:CSC5"
+  (bare "Module #N" dropped; shown only if a source gives no slave label). Generic:
+  BMSModule gained a source-set localLabel (setLocalLabel/getLocalLabel), ModulePool
+  setSlaveLabel(handle,label), PackManager override; CanI3Source sets "CSC{addr-1}" -
+  the "-1"/"CSC" live in the i3 source, NOT the UI. A Tesla USART source sets its own
+  (e.g. "S3"). Web emits mo["slave"], composes "{src}:{slave}".
+- [DONE 2026-12-12] "Modules in series" relabeled "Modules in Series (V-limit scaling)".
+- [FIXED 2026-12-12, Herb-approved, OTA'd to .209] 0x351 voltage-limit bug. OverVSetpoint
+  IS per-cell; 0x351 was scaling by numSeries (modules, clamp 1-20) so CVL came out ~42V
+  instead of ~504V. Now derives series-cell count from the detected pool:
+  PackManager::getSeriesCellCount() = sum of live modules' getNumCells() / Pstring (holds
+  last-good through dropouts). CANManager 0x351 uses it (falls back to numSeries only
+  before first discovery). Verified chain 12 cells/mod * 10 = 120 -> 4.2*120*10 = 504.0V.
+  numSeries now only a SoC fallback; a future cleanup could drop it from settings (EEPROM
+  version bump) once nothing reads it.
 
 ## Design want: UI interface + CSC-flavor configuration (Herb, 2026-12-12, for later)
 
 The web UI needs a way to configure (a) what interfaces exist and their transport, and
 (b) the CSC flavor(s) running on each interface. Today busVariant[] is ONE variant per
 bus, set only via the serial console (the E/A/Z/K/W i3 cmds are even hardwired to bus 0).
-No web config path. Gap #1: surface per-interface variant config in the Settings tab.
+
+Gap #1 [DONE 2026-12-12]: Settings tab now has an "Interfaces" section - a per-bus CSC
+variant dropdown (None / BMW i3 / Mini-E) built from the live bus count, plus a vehicle-
+bus selector. GET /api/settings emits busVariant[]/vehicleBus/numBuses; POST validates
+and persists them; applied LIVE (the loop sequencer + decoder read settings each pass,
+no reboot). This makes a fresh/NONE-default board configurable from the web.
+Still ONE variant per bus - see the generalization below.
+
+UI SHAPE DECISION (Herb, 2026-12-12): per-INTERFACE rows (one protocol dropdown each
+today), NOT a bus x protocol checkbox matrix. Rationale: multi-protocol-per-bus needs a
+per-attachment SCOPE (CAN ID range) so two dialects can share a bus; a checkbox can't
+carry that parameter, so a matrix would be torn out. The grown-up shape is each interface
+row listing its attached protocol(s), each with protocol + scope - the current dropdown is
+the single-attachment case of exactly that. When the multi-protocol backend lands, add a
+"+ add protocol (ID range)" per row. Matrix/checkboxes = deliberate scope creep, deferred.
 
 Forward generalization (harder, do where feasible): allow MULTIPLE CSC types on a single
 CAN or UART - e.g. two different CAN CSC dialects sharing one bus by ID range, or mixed

@@ -33,4 +33,8 @@ public:
     // so UIs/logs can tag a module by its source without hardcoding a transport.
     // The label must have static storage (a string literal). Default: ignored.
     virtual void setSourceLabel(uint8_t /*sourceId*/, const char * /*label*/) {}
+
+    // Per-slave label the source gives one module (e.g. "CSC5", "S3"). Lets the UI
+    // show "<sourceLabel>:<slave>" with the source owning its own dialect naming.
+    virtual void setSlaveLabel(int /*handle*/, const char * /*label*/) {}
 };
