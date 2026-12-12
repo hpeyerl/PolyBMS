@@ -19,7 +19,7 @@
 #include "WiFiManager.h"
 #include "CANManager.h"
 #include "bms_config.h"
-#include "BMSModuleManager.h"
+#include "pool/PackManager.h"
 #include "Logger.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
@@ -29,7 +29,7 @@
 #include <EEPROM.h>
 #include <driver/twai.h>
 
-extern BMSModuleManager bms;
+extern PackManager bms;
 extern EEPROMSettings   settings;
 extern CANManager       can;
 
@@ -97,6 +97,7 @@ h1{text-align:center;font-size:1.2rem;padding:.8rem;color:var(--ok)}
 .module{background:var(--card);border-radius:.5rem;padding:.7rem;border:2px solid var(--border)}
 .module.faulted{border-color:var(--err)}
 .module h3{font-size:.8rem;margin-bottom:.5rem;display:flex;justify-content:space-between}
+.src{font-size:.65rem;font-weight:600;padding:1px 5px;margin-left:5px;border-radius:4px;background:#334155;color:#cbd5e1;vertical-align:middle}
 .cells{display:grid;grid-template-columns:1fr 1fr;gap:.25rem}
 .cell{background:#0f172a;border-radius:.25rem;padding:.25rem .4rem;display:flex;align-items:center;gap:.3rem;font-size:.74rem}
 .cn{width:1.6rem;color:var(--sub)}.cv{width:3.2rem;font-weight:600}
@@ -128,6 +129,7 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
   <div class="tab active" onclick="show('pack',this)">Pack</div>
   <div class="tab" onclick="show('can',this)">CAN</div>
   <div class="tab" onclick="show('settings',this)">Settings</div>
+  <div class="tab" onclick="show('log',this)">Log</div>
 </div>
 
 <div id="pack" class="panel active">
@@ -186,6 +188,10 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
   <div id="saveresult" style="font-size:.72rem;margin-top:.4rem;color:var(--sub)"></div>
 </div>
 
+<div id="log" class="panel">
+  <pre id="logpre" style="font-size:.7rem;line-height:1.3;white-space:pre-wrap;word-break:break-all;max-height:72vh;overflow:auto;padding:1rem;margin:0;color:var(--sub)"></pre>
+</div>
+
 <script>
 function show(id,el){
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
@@ -228,7 +234,7 @@ async function fetchData(){
         cells+=`<div class="cell"><span class="cn">C${i+1}</span><span class="cv ${vc(v)}">${v.toFixed(3)}</span><div class="bar"><div class="bf" style="width:${barPct(v)}%;background:${v<3.0?'#ef4444':v<3.3?'#f59e0b':'#22c55e'}"></div></div></div>`;
       });
       m.innerHTML+=`<div class="module${mod.faulted?' faulted':''}">
-        <h3><span>Module #${mod.addr}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
+        <h3><span>Module #${mod.addr}${mod.src?` <span class="src">${mod.src}</span>`:''}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
         <div class="cells">${cells}</div>
         <div class="temps">T1: ${mod.t1.toFixed(1)}C &nbsp; T2: ${mod.t2.toFixed(1)}C${mod.faulted?' &nbsp; <span class="err">[FAULT]</span>':''}</div>
       </div>`;
@@ -286,9 +292,20 @@ async function reboot(){
   await fetch('/api/reboot',{method:'POST'});
 }
 
-fetchData(); fetchCAN(); fetchSettings();
+async function fetchLog(){
+  try{
+    const r=await fetch('/api/log'); const t=await r.text();
+    const pre=document.getElementById('logpre');
+    const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+    pre.textContent=t;
+    if(atBottom) pre.scrollTop=pre.scrollHeight;
+  }catch(e){}
+}
+
+fetchData(); fetchCAN(); fetchSettings(); fetchLog();
 setInterval(fetchData, 2000);
 setInterval(fetchCAN, 2000);
+setInterval(fetchLog, 2000);
 </script>
 </body>
 </html>
@@ -304,8 +321,8 @@ bool WiFiManager::begin()
     if (settings.wifiMode == 1) {
         // Station mode - connect to existing AP
         WiFi.mode(WIFI_STA);
-        WiFi.begin(settings.wifiSSID[0] ? settings.wifiSSID : WIFI_SSID_DEFAULT,
-                   settings.wifiPass[0]  ? settings.wifiPass  : WIFI_PASS_DEFAULT);
+        WiFi.begin(settings.wifiSSID[0] ? settings.wifiSSID : STA_SSID,
+                   settings.wifiPass[0]  ? settings.wifiPass  : STA_PASSWORD);
         Logger::info("WiFi STA: connecting to SSID=%s ...", settings.wifiSSID);
         uint32_t start = millis();
         while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
@@ -318,16 +335,16 @@ bool WiFiManager::begin()
             Logger::warn("WiFi STA: connection failed, falling back to AP mode");
             WiFi.disconnect();
             WiFi.mode(WIFI_AP);
-            WiFi.softAP(settings.wifiSSID[0] ? settings.wifiSSID : WIFI_SSID_DEFAULT,
-                        settings.wifiPass[0]  ? settings.wifiPass  : WIFI_PASS_DEFAULT);
+            WiFi.softAP(settings.wifiSSID[0] ? settings.wifiSSID : STA_SSID,
+                        settings.wifiPass[0]  ? settings.wifiPass  : STA_PASSWORD);
             ipAddr = WiFi.softAPIP().toString();
             Logger::info("WiFi AP fallback: IP=%s", ipAddr.c_str());
         }
     } else {
         // Access point mode
         WiFi.mode(WIFI_AP);
-        WiFi.softAP(settings.wifiSSID[0] ? settings.wifiSSID : WIFI_SSID_DEFAULT,
-                    settings.wifiPass[0]  ? settings.wifiPass  : WIFI_PASS_DEFAULT);
+        WiFi.softAP(settings.wifiSSID[0] ? settings.wifiSSID : STA_SSID,
+                    settings.wifiPass[0]  ? settings.wifiPass  : STA_PASSWORD);
         ipAddr = WiFi.softAPIP().toString();
         Logger::info("WiFi AP: SSID=%s  IP=%s", settings.wifiSSID, ipAddr.c_str());
     }
@@ -354,21 +371,27 @@ bool WiFiManager::begin()
         doc["currentA"]   = can.getCanCurrentA();
 
         JsonArray mods = doc["modules"].to<JsonArray>();
-        for (int i = 1; i <= MAX_MODULES_TOTAL; i++) {
+        for (int i = 1; i <= bms.getPoolCount(); i++) {
             BMSModule &m = bms.getModule(i);
             if (!m.isExisting()) continue;
             JsonObject mo = mods.add<JsonObject>();
-            mo["addr"]    = i;
+            mo["addr"]    = m.getAddress();   // real module address (handle is just a slot)
+            mo["src"]     = bms.getSourceLabel(m.getBus());  // e.g. "CAN0" / "UART0"
             mo["voltage"] = m.getModuleVoltage();
             mo["t1"]      = m.getTemperature(0);
             mo["t2"]      = m.getTemperature(1);
             mo["faulted"] = (m.getFaults() || m.getAlerts()) ? true : false;
             JsonArray cells = mo["cells"].to<JsonArray>();
-            for (int c = 0; c < BMW_I3_CELLS_PER_MOD; c++)
+            for (int c = 0; c < m.getNumCells(); c++)
                 cells.add(m.getCellVoltage(c));
         }
         String json; serializeJson(doc, json);
         req->send(200, "application/json", json);
+    });
+
+    // --- GET /api/log (in-RAM serial log ring; no serial cable needed) ---
+    server->on("/api/log", HTTP_GET, [](AsyncWebServerRequest *req) {
+        req->send(200, "text/plain", Logger::logSnapshot());
     });
 
     // --- GET /api/can ---

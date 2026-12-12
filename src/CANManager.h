@@ -1,6 +1,10 @@
 #pragma once
 // =============================================================================
-// CANManager.h  - BMW i3 CSC BMS on LilyGo T-CAN485
+// CANManager.h  - multi-bus CAN transport + (for now) CSC protocol decode/TX.
+//
+// NOTE: this class currently also carries the i3/Mini-E slave-protocol decode and
+// the vehicle-facing TX (SimpBMS summary + SdoServer). That slave-protocol code
+// is slated to move behind lib/bms-core/slaves/CanSlaveProtocol - see REVIEW_NOTES.md.
 //
 // TX (SimpBMS protocol): frames 0x351/355/356/35A/35E/35F every 1 s
 // RX (FreeRTOS task on Core 0):
@@ -28,12 +32,12 @@
 #endif
 #include "SdoServer.h"
 
-// BMW i3 staging data - populated by CAN RX task, read by BMSModuleManager
+// BMW i3 staging data - populated by CAN RX task, read by CanI3Source
 #define I3_MAX_MODS     9   // index 0 unused; 1..8 = module address
 struct I3SlaveData {
     float    cellV[12];     // cell voltages in volts (0.0 = not yet received)
     float    temp[2];       // temperatures in degC
-    bool     fresh;         // true = new data since last read by BMSModuleManager
+    bool     fresh;         // true = new data since last read by CanI3Source
     uint32_t lastSeenMs;    // millis() timestamp of last received frame
     uint8_t  dmcBytes[8];   // raw DMC bytes from 0x4A0 reply (enumeration)
 };
@@ -76,9 +80,9 @@ public:
     float getCanCurrentA()   const;
     bool  hasExternalDevice() const;   // true once a non-CSC frame received
     uint32_t getI3LastSeen(int bus, int addr) const;  // lastSeenMs for (bus, module addr)
-    uint32_t getLastRxMs()   const;          // millis() of most recent RX frame (0 = none yet)
+    uint32_t getMsSinceLastRx() const;       // ms since most recent RX frame (0 = none yet / just arrived)
 
-    // BMW i3 / Mini-E slave data (called by BMSModuleManager each BMS cycle)
+    // BMW i3 / Mini-E slave data (called by CanI3Source each BMS cycle)
     bool getI3SlaveData(int bus, int addr, I3SlaveData &out);
 
     // Unassigned CSC detection (set by RX task when 0x4A0 seen without known ID)

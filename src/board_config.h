@@ -49,21 +49,24 @@ static const uint8_t kDefaultVehicleBus = 0;
 
 // LilyGo T-2CAN family: native TWAI (bus 0, vehicle) + SPI CAN (bus 1, CSC).
 // Identical pins on both variants - they differ ONLY in the bus-1 SPI controller
-// and its crystal. Pins: TWAI TX=IO6 RX=IO7; SPI CS=IO10 INT=IO8 SCK=IO12
+// and its crystal. Pins: TWAI TX=IO7 RX=IO6; SPI CS=IO10 INT=IO8 SCK=IO12
 // MISO=IO13 MOSI=IO11. VERIFY the bus-1 crystal on hardware.
+// NOTE: TWAI TX=7/RX=6 is by SIGNAL DIRECTION at the transceiver (TD501MCAN TXD
+// input=IO7, RXD output=IO6). The LilyGo net names (TXB_CAN on IO6) read backwards
+// from direction; do not "correct" these to 6/7 - that leaves the TWAI bus deaf.
 #elif defined(BOARD_T2CAN_FD)
 // T-2CAN-FD: bus 1 = MCP2518FD run in classic CAN 2.0 mode. Crystal 40 MHz assumed.
 static const CanBusDef kBuses[] = {
-    { CAN_TWAI,      6, 7, -1, -1, -1, -1, -1,        0, CAN_BAUD_RATE, CSC_VARIANT_BMWI3 },
-    { CAN_MCP2518FD, -1, -1, 10, 8, 12, 13, 11, 40000000UL, CAN_BAUD_RATE, CSC_VARIANT_BMWI3 },
+    { CAN_TWAI,      7, 6, -1, -1, -1, -1, -1,        0, CAN_BAUD_RATE, DEFAULT_CSC_VARIANT },
+    { CAN_MCP2518FD, -1, -1, 10, 8, 12, 13, 11, 40000000UL, CAN_BAUD_RATE, DEFAULT_CSC_VARIANT },
 };
 static const uint8_t kDefaultVehicleBus = 0;
 
 #elif defined(BOARD_T2CAN)
 // T-2CAN (non-FD): bus 1 = MCP2515. Crystal 16 MHz assumed.
 static const CanBusDef kBuses[] = {
-    { CAN_TWAI,    6, 7, -1, -1, -1, -1, -1,        0, CAN_BAUD_RATE, CSC_VARIANT_BMWI3 },
-    { CAN_MCP2515, -1, -1, 10, 8, 12, 13, 11, 16000000UL, CAN_BAUD_RATE, CSC_VARIANT_BMWI3 },
+    { CAN_TWAI,    7, 6, -1, -1, -1, -1, -1,        0, CAN_BAUD_RATE, DEFAULT_CSC_VARIANT },
+    { CAN_MCP2515, -1, -1, 10, 8, 12, 13, 11, 16000000UL, CAN_BAUD_RATE, DEFAULT_CSC_VARIANT },
 };
 static const uint8_t kDefaultVehicleBus = 0;
 
@@ -75,4 +78,4 @@ static const int kNumBuses = (int)(sizeof(kBuses) / sizeof(kBuses[0]));
 
 // The compile-time bus table must fit the static staging arrays.
 static_assert(sizeof(kBuses) / sizeof(kBuses[0]) <= MAX_CAN_BUSES,
-              "kNumBuses exceeds MAX_CAN_BUSES - raise MAX_CAN_BUSES in bms_config.h");
+              "kNumBuses exceeds MAX_CAN_BUSES - raise -DMAX_CAN_BUSES in platformio.ini");

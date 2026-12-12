@@ -4,11 +4,11 @@
 #include "SdoServer.h"
 #include <string.h>
 #include "bms_config.h"
-#include "BMSModuleManager.h"
+#include "pool/PackManager.h"
 #include "CANManager.h"
 #include "Logger.h"
 
-extern BMSModuleManager bms;
+extern PackManager bms;
 extern CANManager       can;
 extern EEPROMSettings   settings;
 
@@ -71,16 +71,29 @@ void SdoServer::sendAbort(uint16_t index, uint8_t sub, uint32_t code)
 // ---------------------------------------------------------------------------
 uint8_t SdoServer::buildTopologyScalar(uint8_t sub, uint8_t out[4])
 {
-    const uint8_t  moduleCount   = (uint8_t)bms.getNumModules();
-    const uint8_t  cellsPerMod   = BMW_I3_CELLS_PER_MOD;
-    const uint8_t  tempsPerMod   = 2;   // BMW i3 CSC = 2 thermistors reported
+    // Totals are the ACTUAL sums over existing modules, so they stay correct even
+    // if module geometry is mixed (they match the flattened cells/temps arrays).
+    // cellsPerMod/tempsPerMod are representative scalars (first existing module);
+    // for a uniform pack they describe every module, for a mixed pack a client
+    // should read total_cells/total_temps instead.
+    uint8_t  moduleCount = 0;
+    uint8_t  cellsPerMod = 0, tempsPerMod = 0;
+    uint16_t totalCells  = 0, totalTemps  = 0;
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
+        BMSModule &m = bms.getModule(g);
+        if (!m.isExisting()) continue;
+        if (moduleCount == 0) { cellsPerMod = m.getNumCells(); tempsPerMod = m.getNumTemps(); }
+        moduleCount++;
+        totalCells += m.getNumCells();
+        totalTemps += m.getNumTemps();
+    }
     switch (sub) {
-        case 0: out[0] = 5; return 1;                             // highest subindex
+        case 0: out[0] = 5; return 1;                 // highest subindex
         case 1: out[0] = moduleCount; return 1;
         case 2: out[0] = cellsPerMod; return 1;
-        case 3: put16(out, (uint16_t)(moduleCount * cellsPerMod)); return 2;
+        case 3: put16(out, totalCells); return 2;
         case 4: out[0] = tempsPerMod; return 1;
-        case 5: put16(out, (uint16_t)(moduleCount * tempsPerMod)); return 2;
+        case 5: put16(out, totalTemps); return 2;
         default: return 0;
     }
 }
@@ -88,10 +101,10 @@ uint8_t SdoServer::buildTopologyScalar(uint8_t sub, uint8_t out[4])
 uint16_t SdoServer::buildCells(uint8_t *out)
 {
     uint16_t pos = 0;
-    for (int g = 1; g <= MAX_MODULES_TOTAL; g++) {
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
         BMSModule &m = bms.getModule(g);
         if (!m.isExisting()) continue;
-        for (int c = 0; c < BMW_I3_CELLS_PER_MOD; c++) {
+        for (int c = 0; c < m.getNumCells(); c++) {
             uint16_t mv = (uint16_t)(m.getCellVoltage(c) * 1000.0f);
             put16(&out[pos], mv);
             pos += 2;
@@ -103,10 +116,10 @@ uint16_t SdoServer::buildCells(uint8_t *out)
 uint16_t SdoServer::buildTemps(uint8_t *out)
 {
     uint16_t pos = 0;
-    for (int g = 1; g <= MAX_MODULES_TOTAL; g++) {
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
         BMSModule &m = bms.getModule(g);
         if (!m.isExisting()) continue;
-        for (int t = 0; t < 2; t++) {
+        for (int t = 0; t < m.getNumTemps(); t++) {
             int16_t tv = (int16_t)(m.getTemperature(t) * 10.0f);
             put16(&out[pos], (uint16_t)tv);
             pos += 2;
@@ -126,10 +139,10 @@ uint16_t SdoServer::buildSummary(uint8_t *out)
     uint32_t faults = 0;
     int      cellIdx = 0, tempIdx = 0;
 
-    for (int g = 1; g <= MAX_MODULES_TOTAL; g++) {
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
         BMSModule &m = bms.getModule(g);
         if (!m.isExisting()) continue;
-        for (int c = 0; c < BMW_I3_CELLS_PER_MOD; c++) {
+        for (int c = 0; c < m.getNumCells(); c++) {
             float v = m.getCellVoltage(c);
             if (v >= 0.5f) {   // skip unpopulated / not-yet-received cells
                 if (v < minV) { minV = v; minVi = cellIdx; }
@@ -137,7 +150,7 @@ uint16_t SdoServer::buildSummary(uint8_t *out)
             }
             cellIdx++;
         }
-        for (int t = 0; t < 2; t++) {
+        for (int t = 0; t < m.getNumTemps(); t++) {
             float tv = m.getTemperature(t);
             if (tv > -70.0f) {
                 if (tv < minT) { minT = tv; minTi = tempIdx; }

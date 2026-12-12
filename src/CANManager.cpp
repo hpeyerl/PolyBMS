@@ -5,12 +5,12 @@
 #include "bms_config.h"
 #include "pin_config.h"
 #include "board_config.h"
-#include "BMSModuleManager.h"
+#include "pool/PackManager.h"
 #include "Logger.h"
 #include "WiFiManager.h"
 #include "CRC8.h"
 
-extern BMSModuleManager bms;
+extern PackManager bms;
 extern EEPROMSettings   settings;
 
 CANManager::CANManager()
@@ -126,7 +126,16 @@ void CANManager::end()
 
 bool CANManager::isRunning() const { return running; }
 
-uint32_t CANManager::getLastRxMs() const { return lastRxMs; }
+uint32_t CANManager::getMsSinceLastRx() const {
+    // Compute the elapsed time HERE so no caller can underflow it. The RX task
+    // (other core) may stamp lastRxMs a tick ahead of our millis(); return 0
+    // (= alive) for that future stamp instead of a bogus ~49-day result. 0 also
+    // means "never seen yet", which leaves the liveness watchdog disarmed.
+    uint32_t t = lastRxMs;              // atomic volatile read (32-bit aligned)
+    if (t == 0) return 0;
+    uint32_t n = millis();
+    return (n >= t) ? (n - t) : 0;
+}
 
 void CANManager::rxTaskFn(void *param)
 {
@@ -561,6 +570,10 @@ static constexpr uint32_t PACK_STALE_TX_MS = 3000;
 void CANManager::sendBatterySummary()
 {
     if (!running) return;
+    // No external device on the vehicle bus means nothing ACKs these frames; the
+    // controller then walks to bus-off. Stay silent until a vehicle/charger frame
+    // is seen (externalDeviceSeen; CSC traffic does not count).
+    if (!hasExternalDevice()) return;
     const int vbus = settings.vehicleBus;   // Victron/SimpBMS frames go on the vehicle bus
     float packV   = bms.getPackVoltage();
     float lowC    = bms.getLowCellVolt();
@@ -568,14 +581,13 @@ void CANManager::sendBatterySummary()
     float avgT    = bms.getAvgTemperature();
     bool  faulted = bms.isFaultedState();
     bool  packStale = (bms.packDataAgeMs() > PACK_STALE_TX_MS);
+    // Configured series count - scales per-cell-group setpoints to pack voltage
+    // limits (0x351). Stays the CONFIGURED count: a dropped module must not lower
+    // the charge-voltage limit.
     int   ns      = settings.numSeries > 0 ? settings.numSeries : BMS_NUM_SERIES;
-    float socRange = settings.socHi - settings.socLo;
-    float socPer  = 0.0f;
-    if (socRange > 0.01f && ns > 0) {
-        socPer = ((packV / (float)ns) - settings.socLo) / socRange * 100.0f;
-        if (socPer > 100.0f) socPer = 100.0f;
-        if (socPer < 0.0f)   socPer = 0.0f;
-    }
+    // Report the pack's own SoC (detected-module based) so the vehicle-facing
+    // value matches the web/console, rather than recomputing off settings.numSeries.
+    float socPer  = bms.getSoCPercent();
     uint8_t data[8];
     // -------------------------------------------------------------------------
     // 0x373 - Extended SimpBMS cell/temp summary (zombieverter format)

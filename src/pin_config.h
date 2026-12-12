@@ -2,21 +2,16 @@
 // =============================================================================
 // pin_config.h  - LilyGo T-CAN485 hardware pin definitions
 //
-// IMPORTANT — CAN GPIO MUST BE VERIFIED BEFORE FLASHING.
-// Open the schematic PDF at:
-//   https://github.com/Xinyuan-LilyGO/T-CAN485/tree/arduino-esp32-libs_v3.0.1/project
-// and confirm which GPIOs connect to the SN65HVD231 TX/RX pins.
-// Known variants:
-//   Some boards: TX=GPIO5  RX=GPIO4
-//   Other boards: TX=GPIO27 RX=GPIO26
+// Confirmed against the LilyGo T-CAN485 schematic (ESP32 net names):
+//   CAN RX = GPIO26, CAN TX = GPIO27, CAN SE = GPIO23, WS2812 = GPIO4.
+//   https://github.com/Xinyuan-LilyGO/T-CAN485
 // =============================================================================
 
 // ---------------------------------------------------------------------------
 // CAN (TWAI) - SN65HVD231 transceiver
-// TODO: Verify against YOUR board's schematic and adjust if needed.
 // ---------------------------------------------------------------------------
-#define PIN_CAN_TX      27     // TODO: may be GPIO27 on some board revisions
-#define PIN_CAN_RX      26     // TODO: may be GPIO26 on some board revisions
+#define PIN_CAN_TX      27
+#define PIN_CAN_RX      26
 #define PIN_CAN_SE      23
 #define CAN_BAUD_RATE   500000
 
@@ -28,16 +23,15 @@
 
 // ---------------------------------------------------------------------------
 // RS-485 (MAX13487EESA - auto-direction, no DE/RE toggle required)
+// Pins per schematic: TX=GPIO22, RX=GPIO21, EN=GPIO17, SE=GPIO19.
 // ---------------------------------------------------------------------------
-#define PIN_RS485_TX    22    // UART2 TX
-#define PIN_RS485_RX    21    // UART2 RX
-#define PIN_RS485_EN    9     // MAX13487 chip enable - drive HIGH at boot
+#define PIN_RS485_TX    22    // UART2 TX  (schematic: RS485 TX)
+#define PIN_RS485_RX    21    // UART2 RX  (schematic: RS485 RX)
+#define PIN_RS485_EN    17    // MAX13487 enable - drive HIGH at boot (schematic: RS485 EN)
+#define PIN_RS485_SE    19    // MAX13487 SE (schematic: RS485 SE)
 
 // ---------------------------------------------------------------------------
-// WS2812B RGB status LED
-// NOTE: GPIO4 conflicts with PIN_CAN_RX on some board revisions.
-// If your CAN_RX is GPIO4, either disable the LED or remap CAN to GPIO26/27.
-// TODO: Resolve after confirming CAN GPIO variant above.
+// WS2812B RGB status LED (GPIO4 per schematic - no CAN conflict; CAN RX=GPIO26)
 // ---------------------------------------------------------------------------
 #define PIN_WS2812      4
 #define WS2812_COUNT    1
@@ -72,7 +66,8 @@
 #define PIN_OUT_MAIN_POS    32    // Main contactor + relay   (was Teensy OUT1)
 #define PIN_OUT_MAIN_NEG    33    // Main contactor - relay   (was Teensy OUT2)
 #define PIN_OUT_PRECHARGE   25    // Precharge relay           (was Teensy OUT3)
-#define PIN_OUT_AUX         27    // Auxiliary/fan output      (was Teensy OUT4)
+// AUX output dropped: its old GPIO27 is CAN TX (per schematic). Re-add on a free,
+// broken-out GPIO if an aux/fan output is ever needed - NOT 27.
 #define PIN_IN_INTERLOCK1   34    // Interlock 1 (input only)  (was Teensy IN1)
 #define PIN_IN_INTERLOCK2   35    // Interlock 2 (input only)  (was Teensy IN2)
 
@@ -80,3 +75,36 @@
 // BOOT button - doubles as user input
 // ---------------------------------------------------------------------------
 #define PIN_BOOT_BTN    0
+
+// ---------------------------------------------------------------------------
+// Compile-time pin-collision guard (T-CAN485 map).
+// Fails the build if any two signals are assigned the same GPIO - this is what
+// caught the old PIN_OUT_AUX==PIN_CAN_TX (GPIO27) clash. Add any new PIN_* here.
+// C++11-safe (single-return constexpr recursion; arduino-esp32 builds gnu++11).
+// ---------------------------------------------------------------------------
+static constexpr int kAssignedPins_TCAN485[] = {
+    PIN_CAN_TX, PIN_CAN_RX, PIN_CAN_SE, PIN_BOOST_EN,
+    PIN_RS485_TX, PIN_RS485_RX, PIN_RS485_EN, PIN_RS485_SE,
+    PIN_WS2812,
+    PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_SCLK, PIN_SD_CS,
+    PIN_CURRENT_1, PIN_CURRENT_2,
+    PIN_OUT_MAIN_POS, PIN_OUT_MAIN_NEG, PIN_OUT_PRECHARGE,
+    PIN_IN_INTERLOCK1, PIN_IN_INTERLOCK2,
+    PIN_BOOT_BTN,
+};
+constexpr int kNumAssignedPins_TCAN485 =
+    (int)(sizeof(kAssignedPins_TCAN485) / sizeof(kAssignedPins_TCAN485[0]));
+
+// Does value v occur in pins[from..n) ?
+constexpr bool pinOccursFrom(const int *pins, int from, int n, int v) {
+    return from >= n ? false
+         : (pins[from] == v ? true : pinOccursFrom(pins, from + 1, n, v));
+}
+// Is any pin at index i..n duplicated later in the array ?
+constexpr bool pinsHaveDup(const int *pins, int i, int n) {
+    return i >= n ? false
+         : (pinOccursFrom(pins, i + 1, n, pins[i]) ? true
+            : pinsHaveDup(pins, i + 1, n));
+}
+static_assert(!pinsHaveDup(kAssignedPins_TCAN485, 0, kNumAssignedPins_TCAN485),
+              "pin_config.h: two signals share a GPIO - fix the collision");

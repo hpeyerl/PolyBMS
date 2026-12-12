@@ -1,41 +1,26 @@
 // =============================================================================
-// BMWI3BMS.ino  - BMW i3 CSC BMS on LilyGo T-CAN485
+// main.cpp - PolyBMS headless app (CAN + WiFi/web + serial console).
 //
-// Hardware:
-//   MCU       : ESP32 (dual-core Xtensa LX6 @ 240 MHz), 4 MB flash
-//   CAN       : TWAI peripheral + SN65HVD231 transceiver
-//   RS-485    : MAX13487EESA on UART2 (not used for BMW i3 CAN-only mode)
-//   USB serial: CH9102 USB-UART bridge
-//   Status LED: WS2812B on GPIO4 (see pin_config.h TODO for conflict note)
-//   Boost EN  : GPIO16 must be HIGH immediately at boot
+// Board-agnostic: no display, no board-specific GPIO here. Board bring-up and
+// the status LED live in board_hal.cpp; CAN pins/transports come from
+// board_config.h kBuses[]. Selected per board via -DBOARD_* in platformio.ini.
 //
-// Credits:
-//   Collin Kidder  (collin80/TeslaBMS)         - original BMS architecture, MIT
-//   Tom-evnut      (Tom-evnut/BMWPhevBMS)       - BMW i3 CSC CAN protocol, MIT
-//   ronaegis       (ronaegis/tesla-bms-esp32s3) - ESP32-S3 TWAI port pattern, MIT
+// SoC is derived from pack voltage on demand (not coulomb-counted), so there is
+// nothing to persist across resets.
 //
-// Removed vs M5Dial v6:
-//   - M5Unified / M5GFX / LVGL (no display)
-//   - Tesla UART CMU path (BMSUtil, BMSModule UART read, Serial1 at 612500)
-//   - Rotary encoder / buzzer
-//   - Power-hold pin (no M5Dial latch)
-//   - PMC low-voltage ISR (no equivalent on ESP32)
-//
-// SOC persistence:
-//   No low-voltage ISR exists on ESP32. SOC is written to NVS every
-//   SOC_SAVE_INTERVAL_MS while running. Up to that window may be lost on
-//   unexpected power loss.
+// Credits / lineage: see CREDITS.md
 // =============================================================================
 
 #include <Arduino.h>
 #include <EEPROM.h>
-#include <FastLED.h>
 #include <Preferences.h>
 #include <esp_system.h>   // esp_reset_reason()
 #include "pin_config.h"
 #include "bms_config.h"
 #include "board_config.h"
-#include "BMSModuleManager.h"
+#include "board_hal.h"
+#include "pool/PackManager.h"
+#include "CanI3Source.h"
 #include "SerialConsole.h"
 #include "Logger.h"
 #include "CANManager.h"
@@ -44,15 +29,14 @@
 // ---------------------------------------------------------------------------
 // Globals
 // ---------------------------------------------------------------------------
-BMSModuleManager bms;
+PackManager      bms;
 SerialConsole    console;
 EEPROMSettings   settings;
 CANManager       can;
 WiFiManager      wifi;
+CanI3Source      i3src(can);   // BMW i3 CAN acquisition -> fills the bms pool
 
-CRGB leds[WS2812_COUNT];
-
-// Status strings populated by BMSModuleManager, read by WiFiManager
+// Status strings populated by PackManager, read by WiFiManager
 extern String bms_status;
 extern String bms_modules_text;
 
@@ -61,13 +45,11 @@ extern String bms_modules_text;
 // ---------------------------------------------------------------------------
 #define BMS_READ_INTERVAL_MS    1000
 #define CAN_SEND_INTERVAL_MS    1000
-#define SOC_SAVE_INTERVAL_MS   30000   // NVS SOC write interval (replaces LVD ISR)
 #define LED_UPDATE_MS            500
 #define CAN_LIVENESS_TIMEOUT_MS 20000  // self-restart if CAN RX silent this long while running
 
 static uint32_t lastBmsRead   = 0;
 static uint32_t lastCANSend   = 0;
-static uint32_t lastSOCSave   = 0;
 static uint32_t lastLEDUpdate = 0;
 
 // ---------------------------------------------------------------------------
@@ -75,7 +57,6 @@ static uint32_t lastLEDUpdate = 0;
 // ---------------------------------------------------------------------------
 void loadSettings();
 void applySettings();
-void updateLED();
 
 // ---------------------------------------------------------------------------
 // Helpers exposed to SerialConsole
@@ -160,63 +141,22 @@ void setup()
     // Task WDT before Serial is even open (seen as TG1WDT_SYS_RESET boot loop).
     //delay(200);
 
-    // Board-specific peripheral bring-up. These pins/peripherals are T-CAN485-
-    // specific (boost converter, RS-485, contactor outputs, WS2812 on the RMT).
-    // Other boards (e.g. T-2CAN, an ESP32-S3 where GPIO22-25 do not even exist
-    // and FastLED's RMT path can hang) skip this until their own pin map is added
-    // to board_config/pin_config; CAN pins come from board_config kBuses[].
-#if defined(BOARD_TCAN485)
-    // 1. Boost converter enable MUST be first - powers the SN65HVD231.
-    //    Without this, CAN transceiver has no 3.3V supply.
-    pinMode(PIN_BOOST_EN, OUTPUT);
-    digitalWrite(PIN_BOOST_EN, HIGH);
+    // Board-specific peripheral bring-up (power rails, transceiver enables,
+    // contactor/interlock GPIOs, status LED). Defined per board in board_hal.cpp.
+    boardInit();
 
-    // 1.5 Enable CAN_SE to pull CAN transceiver pin 8 low.
-    pinMode(PIN_CAN_SE, OUTPUT);
-    digitalWrite(PIN_CAN_SE, LOW);
-
-    // 2. RS-485 chip enable (MAX13487 auto-direction, drive HIGH to enable)
-    pinMode(PIN_RS485_EN, OUTPUT);
-    digitalWrite(PIN_RS485_EN, HIGH);
-
-    // 3. Output GPIOs for contactors (default LOW = contactors open)
-    pinMode(PIN_OUT_MAIN_POS,  OUTPUT); digitalWrite(PIN_OUT_MAIN_POS,  LOW);
-    pinMode(PIN_OUT_MAIN_NEG,  OUTPUT); digitalWrite(PIN_OUT_MAIN_NEG,  LOW);
-    pinMode(PIN_OUT_PRECHARGE, OUTPUT); digitalWrite(PIN_OUT_PRECHARGE, LOW);
-    pinMode(PIN_OUT_AUX,       OUTPUT); digitalWrite(PIN_OUT_AUX,       LOW);
-
-    // 4. Input GPIOs
-    pinMode(PIN_IN_INTERLOCK1, INPUT_PULLUP);
-    pinMode(PIN_IN_INTERLOCK2, INPUT_PULLUP);
-    pinMode(PIN_BOOT_BTN,      INPUT_PULLUP);
-
-    // 5. ADC resolution
-    analogReadResolution(12);   // 12-bit (0-4095, 0-3.3V)
-
-    // 6. Status LED
-    // WARNING: PIN_WS2812 is defined as GPIO4, which on some T-CAN485 board
-    // revisions is also the CAN RX pin. FastLED uses the RMT peripheral which
-    // will conflict with TWAI on the same GPIO and cause an immediate WDT crash.
-    FastLED.addLeds<WS2812B, PIN_WS2812, GRB>(leds, WS2812_COUNT);
-    FastLED.setBrightness(40);
-    leds[0] = CRGB::Blue; FastLED.show();
-#endif // BOARD_TCAN485
-
-    // 7. USB serial console (CH9102 bridge - no native USB CDC, skip !Serial wait)
+    // USB serial console (CH9102 bridge - no native USB CDC, skip !Serial wait)
     Serial.begin(115200);
-    delay(500);   // let the CH9102 enumerate on the host before printing
-    Logger::console("BMW i3 BMS T-CAN485 booting...");
+    delay(500);   // let the USB-UART bridge enumerate on the host before printing
+    Logger::console("PolyBMS booting...");
     logBootReason();   // why did we last reset + any self-restart breadcrumb
-    Logger::console("CAN pins: TX=GPIO%d RX=GPIO%d  (verify vs schematic!)",
-                    PIN_CAN_TX, PIN_CAN_RX);
-    Logger::console("NOTE: WS2812 LED disabled until CAN GPIO conflict resolved.");
 
-    // 8. NVS / EEPROM settings
+    // NVS / EEPROM settings
     EEPROM.begin(sizeof(EEPROMSettings));
     loadSettings();
     applySettings();
 
-    // 9. WiFi (if enabled at boot)
+    // WiFi (if enabled at boot)
     if (settings.wifiEnabled) {
         Logger::console("Starting WiFi (%s)...", settings.wifiMode == 1 ? "STA" : "AP");
         wifi.begin();
@@ -227,13 +167,15 @@ void setup()
         Logger::console("WiFi disabled. Enable with WIFI=1 then reboot.");
     }
 
-    // 10. CAN - starts TWAI driver + RX FreeRTOS task on Core 0
+    // CAN - starts each configured bus (see board_config.h kBuses[]) + RX task
     if (can.begin()) {
         Logger::console("CAN ready");
     } else {
-        Logger::console("CAN FAILED - check GPIO%d/GPIO%d and PIN_BOOST_EN",
-                        PIN_CAN_TX, PIN_CAN_RX);
+        Logger::console("CAN FAILED - check board_config kBuses[] and board power");
     }
+
+    // Bind the i3 acquisition source to the module pool.
+    i3src.begin(bms);
 
     Logger::console("Boot complete. Press H for menu.");
 }
@@ -252,11 +194,13 @@ void loop()
     // CANManager) -- self-restart to recover. Disarmed until the first frame is
     // seen (lastRx==0), so an idle bus / disconnected pack never reboot-loops.
     if (can.isRunning()) {
-        uint32_t lastRx = can.getLastRxMs();
-        if (lastRx != 0 && (now - lastRx) > CAN_LIVENESS_TIMEOUT_MS) {
+        // Elapsed-since-last-RX is computed inside CANManager (can't underflow the
+        // cross-core timestamp); 0 = never seen (disarmed) or a frame just arrived.
+        uint32_t silentMs = can.getMsSinceLastRx();
+        if (silentMs > CAN_LIVENESS_TIMEOUT_MS) {
             static char reason[64];
             snprintf(reason, sizeof(reason), "CAN RX silent %lus while running",
-                     (unsigned long)((now - lastRx) / 1000));
+                     (unsigned long)(silentMs / 1000));
             faultRestart(reason);
         }
     }
@@ -267,10 +211,11 @@ void loop()
                        !can.getChargerActive());
     bms.setBalanceInhibit(canInhibit);
 
-    // --- BMS data read from CAN staging buffers ---
+    // --- Acquire from sources, then aggregate the pool ---
     if (now - lastBmsRead >= BMS_READ_INTERVAL_MS) {
         lastBmsRead = now;
-        bms.getAllVoltTempFromCAN();
+        i3src.service();      // publish CAN readings into the pool
+        bms.recomputePack();  // aggregate pack V / SoC / faults / status
 
         if (Logger::isDebug()) {
             Logger::debug("%s", bms_status.c_str());
@@ -283,22 +228,13 @@ void loop()
         can.sendBatterySummary();
     }
 
-    // --- SOC save to NVS (replaces Teensy PMC low-voltage ISR) ---
-    if (now - lastSOCSave >= SOC_SAVE_INTERVAL_MS) {
-        lastSOCSave = now;
-        // Re-use the existing settings struct - no new fields needed,
-        // SOC is calculated dynamically from pack voltage each time.
-        // If you add a persistent SOC field to EEPROMSettings in future,
-        // write it here: settings.lastSOC = bms.getSoCPercent();
-        // EEPROM.put(EEPROM_PAGE, settings); EEPROM.commit();
-    }
-
     if (can.isRunning()) {
         // --- Per-bus CSC command sequencer. Each CSC bus is polled according to
         //     its own variant and cadence (Mini-E ~2ms, BMWI3 ~24ms). ---
         static uint32_t lastMiniECmd[MAX_CAN_BUSES] = {0};
         static bool     bmwReadyToTx[MAX_CAN_BUSES] = {false};
         static uint32_t lastBMWCmd[MAX_CAN_BUSES]   = {0};
+        static uint32_t lastWake[MAX_CAN_BUSES]     = {0};
         for (int b = 0; b < kNumBuses; b++) {
             uint8_t v = settings.busVariant[b];
             if (v == CSC_VARIANT_MINIE) {
@@ -308,17 +244,22 @@ void loop()
                     can.sendMiniECommand(b);
                 }
             } else if (v == CSC_VARIANT_BMWI3) {
-                // Wait for this bus's CSC heartbeat before the first TX burst, then
-                // send every 24ms. Prevents TX errors into an empty/unstable bus.
-                if (!bmwReadyToTx[b]) {
-                    for (int m = 1; m < I3_MAX_MODS; m++) {
-                        if (can.getI3LastSeen(b, m) != 0) {
-                            bmwReadyToTx[b] = true;
-                            lastBMWCmd[b]   = now; // start timer from now
-                            break;
-                        }
-                    }
+                // Keep a 0x130 wake going at 1 Hz so CSCs that power up (or drop and
+                // return) get re-woken without a reboot. Poll at 24ms only while a
+                // module has been heard in the last 3s; fall back to wake-only when
+                // the bus goes quiet so we never hammer an empty/unstable bus.
+                if (now - lastWake[b] >= 1000) {
+                    lastWake[b] = now;
+                    can.sendI3WakeFrame(b);
                 }
+                uint32_t newest = 0;
+                for (int m = 1; m < I3_MAX_MODS; m++) {
+                    uint32_t ls = can.getI3LastSeen(b, m);
+                    if (ls > newest) newest = ls;
+                }
+                bool heard = (newest != 0) && (now - newest < 3000);
+                if (heard && !bmwReadyToTx[b]) lastBMWCmd[b] = now; // start timer on re-arm
+                bmwReadyToTx[b] = heard;
                 if (bmwReadyToTx[b] && now - lastBMWCmd[b] >= 24) {
                     lastBMWCmd[b] = now;
                     can.sendBMWI3Command(b);
@@ -327,39 +268,21 @@ void loop()
         }
     }
 
-    // --- Status LED (disabled until CAN/LED GPIO conflict resolved) ---
-    if (now - lastLEDUpdate >= LED_UPDATE_MS) { lastLEDUpdate=now; updateLED(); }
+    // --- Status indicator (board LED, no-op on boards without one) ---
+    if (now - lastLEDUpdate >= LED_UPDATE_MS) {
+        lastLEDUpdate = now;
+        BoardStatus st = bms.isFaultedState()     ? BoardStatus::Fault
+                       : bms.getNumModules() == 0 ? BoardStatus::NoModules
+                       : bms.getBalanceInhibit()  ? BoardStatus::BalanceInhibit
+                       :                            BoardStatus::Ok;
+        boardSetStatus(st);
+    }
 
     // --- Serial console ---
     console.loop();
 
     // --- WiFi housekeeping (AsyncWebServer is event-driven, loop is a no-op) ---
     if (wifi.isRunning()) wifi.loop();
-}
-
-// =============================================================================
-// updateLED - WS2812B status indicator
-//   Green  = all modules present, no faults
-//   Amber  = some modules missing or balance inhibited
-//   Red    = fault detected
-//   Blue   = no modules seen yet
-// =============================================================================
-void updateLED()
-{
-#if defined(BOARD_TCAN485)
-    int   n = bms.getNumModules();
-    bool  f = bms.isFaultedState();
-    bool  i = bms.getBalanceInhibit();
-
-    CRGB colour;
-    if (f)       colour = CRGB::Red;
-    else if (n == 0) colour = CRGB::Blue;
-    else if (i)  colour = CRGB::Orange;
-    else         colour = CRGB::Green;
-
-    leds[0] = colour;
-    FastLED.show();
-#endif // BOARD_TCAN485
 }
 
 // =============================================================================
@@ -386,8 +309,8 @@ static void writeDefaults()
     settings.wifiEnabled        = 0;
     settings.wifiMode           = 0;  // AP mode by default
     settings.balancingEnabled   = 0;
-    strncpy(settings.wifiSSID, WIFI_SSID_DEFAULT, 31);
-    strncpy(settings.wifiPass,  WIFI_PASS_DEFAULT, 31);
+    strncpy(settings.wifiSSID, STA_SSID, 31);
+    strncpy(settings.wifiPass,  STA_PASSWORD, 31);
     settings.numCells           = DEFAULT_NUM_CELLS;
     settings.numSeries          = BMS_NUM_SERIES;
     settings.numParallel        = BMS_NUM_PARALLEL;
@@ -477,4 +400,16 @@ void applySettings()
     bms.setBatteryID(settings.batteryID);
     bms.setPstrings(settings.numParallel > 0 ? settings.numParallel : BMS_NUM_PARALLEL);
     bms.setSensors(settings.IgnoreTemp, settings.IgnoreVolt);
+
+    // Push runtime pack parameters into the core (keeps PackManager free of
+    // EEPROMSettings). Re-call applySettings() after any of these change.
+    PackConfig pc;
+    pc.overV     = settings.OverVSetpoint;
+    pc.underV    = settings.UnderVSetpoint;
+    pc.overT     = settings.OverTSetpoint;
+    pc.underT    = settings.UnderTSetpoint;
+    pc.socLoV    = settings.socLo;
+    pc.socHiV    = settings.socHi;
+    pc.numSeries = (settings.numSeries > 0) ? settings.numSeries : BMS_NUM_SERIES;
+    bms.setConfig(pc);
 }

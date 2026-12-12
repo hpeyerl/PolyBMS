@@ -1,15 +1,14 @@
 #pragma once
 // =============================================================================
-// bms_config.h  - BMW i3 CSC BMS on LilyGo T-CAN485
+// bms_config.h  - app/board configuration for the PolyBMS firmware.
 //
-// Target: LilyGo T-CAN485 (ESP32, 4 MB flash, SN65HVD231 CAN, MAX13487 RS485)
-// CMU:    BMW i3 CSC modules via CAN bus only.
-//         Tesla UART path has been removed.
+// This is the APP layer: it holds board, slave-protocol (BMW i3 / Mini-E), and
+// persistence (EEPROMSettings) specifics. The generic pack engine in
+// lib/bms-core carries none of this - runtime parameters are injected into it
+// via PackConfig. Default target boards: LilyGo T-CAN485 (classic ESP32) and
+// T-2CAN / T-2CAN-FD (ESP32-S3).
 //
-// Credits:
-//   Collin Kidder  (collin80/TeslaBMS)         - original BMS architecture, MIT
-//   Tom-evnut      (Tom-evnut/BMWPhevBMS)       - BMW i3 CSC CAN protocol, MIT
-//   ronaegis       (ronaegis/tesla-bms-esp32s3) - ESP32-S3 TWAI port pattern, MIT
+// Credits / lineage: see CREDITS.md
 // =============================================================================
 
 // ---------------------------------------------------------------------------
@@ -40,20 +39,16 @@
 #define BMW_I3_MAX_MODS         8       // max 8 CSC per CAN bus (static CSC ID cap)
 
 // ---------------------------------------------------------------------------
-// Multi-bus module addressing (Phase 2 of docs/MULTIBUS_PORT_PLAN.md)
-// A CSC is identified by (bus, addr). Modules are stored by a flat GLOBAL index
-// so aggregation loops stay single-level:  g = bus*BMW_I3_MAX_MODS + addr
-// (1-based; global index 0 is the error sentinel). For a single-bus board
-// (MAX_CAN_BUSES == 1) g == addr, so behaviour is identical to the old code.
-// MAX_CAN_BUSES is the compile-time cap; Phase 4 raises it for SPI backends.
+// Multi-bus CAN. A CSC is identified by (bus, addr); the pool in lib/bms-core
+// allocates a slot per distinct pair, so there is no app-side global-index math.
+// MAX_CAN_BUSES is the compile-time bus count, set per board via the build flag
+// (-DMAX_CAN_BUSES=N in platformio.ini); default 1. Iterate discovered modules
+// with PackManager::getPoolCount() + getModule(), not a geometry product - the
+// pool capacity is BMS_MAX_MODULES (lib/bms-core/pool/pool_config.h).
 // ---------------------------------------------------------------------------
-// MAX_CAN_BUSES is set per board via the build flag (-DMAX_CAN_BUSES=N in
-// platformio.ini); default 1. Keeps lib/bms-core free of app/board config.
 #ifndef MAX_CAN_BUSES
 #define MAX_CAN_BUSES           1
 #endif
-#define MAX_MODULES_TOTAL       (MAX_CAN_BUSES * BMW_I3_MAX_MODS)
-#define MODULE_GINDEX(bus, addr) ((bus) * BMW_I3_MAX_MODS + (addr))
 
 // ---------------------------------------------------------------------------
 // SDO server (CANopen-style) - lets the evj55 dashboard pull cell/pack detail.
@@ -82,11 +77,11 @@
 #if __has_include("secrets.h")
   #include "secrets.h"
 #endif
-#ifndef WIFI_SSID_DEFAULT
-  #define WIFI_SSID_DEFAULT     "PolyBMS"
+#ifndef STA_SSID
+  #define STA_SSID     "PolyBMS"
 #endif
-#ifndef WIFI_PASS_DEFAULT
-  #define WIFI_PASS_DEFAULT     "changeme"   // placeholder - set real value in secrets.h
+#ifndef STA_PASSWORD
+  #define STA_PASSWORD     "changeme"   // placeholder - set real value in secrets.h
 #endif
 #ifndef OTA_HOSTNAME
   #define OTA_HOSTNAME          "polybms"    // ArduinoOTA mDNS name -> polybms.local
@@ -103,7 +98,11 @@
 #define CSC_VARIANT_MINIE       1   // Mini-E CSC  (0x080 cmd / 0x0A0-0x15F cells / 0x170-0x17F temps)
 #define CSC_VARIANT_BMWI3       2   // BMW i3 CSC  (0x080 cmd / 0x100-0x17F; real, confirmed vs SME)
 #define CSC_VARIANT_NONE        3   // vehicle-only bus: no CSCs, skip all CSC frame decode
-#define DEFAULT_CSC_VARIANT     CSC_VARIANT_BMWI3
+// Factory-reset default for every bus is NONE (fail-safe): a fresh flash does no
+// CSC polling on ANY bus - vehicle bus included - until a human sets the per-bus
+// variant via serial/wifi (busVariant[]). Boards route their seed through this
+// one symbol; see board_config.h kBuses[].defaultVariant.
+#define DEFAULT_CSC_VARIANT     CSC_VARIANT_NONE
 
 // ---------------------------------------------------------------------------
 // Mini-E / BMWI3 CSC CAN IDs  (CSC_VARIANT_MINIE / CSC_VARIANT_BMWI3)

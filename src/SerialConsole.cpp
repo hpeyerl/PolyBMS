@@ -36,12 +36,12 @@
 // =============================================================================
 #include "SerialConsole.h"
 #include "Logger.h"
-#include "BMSModuleManager.h"
+#include "pool/PackManager.h"
 #include "CANManager.h"
 #include <EEPROM.h>
 
 extern EEPROMSettings   settings;
-extern BMSModuleManager bms;
+extern PackManager bms;
 extern CANManager       can;
 
 // Runtime display toggle state
@@ -194,13 +194,22 @@ void SerialConsole::handleShortCmd()
 
     case 'A':
         if (can.hasUnassignedCSC()) {
-            // Find next free module slot (1..8)
+            // Find the lowest unused CSC address (1..MAX_MODULE_ADDR). Scan the
+            // addresses already in use rather than pool slots - with dynamic slot
+            // allocation a handle no longer equals a module address.
+            bool used[MAX_MODULE_ADDR + 1] = { false };
+            for (int g = 1; g <= bms.getPoolCount(); g++) {
+                BMSModule &m = bms.getModule(g);
+                if (!m.isExisting()) continue;
+                int a = m.getAddress();
+                if (a >= 1 && a <= MAX_MODULE_ADDR) used[a] = true;
+            }
             int nextID = -1;
-            for (int i = 1; i <= BMW_I3_MAX_MODS; i++) {
-                if (!bms.getModule(i).isExisting()) { nextID = i; break; }
+            for (int a = 1; a <= MAX_MODULE_ADDR; a++) {
+                if (!used[a]) { nextID = a; break; }
             }
             if (nextID < 0) {
-                Logger::console("No free module slots (all %d in use)", BMW_I3_MAX_MODS);
+                Logger::console("No free module slots (all %d in use)", MAX_MODULE_ADDR);
             } else {
                 Logger::console("Assigning ID %d to unassigned CSC...", nextID);
                 can.sendI3AssignID((uint8_t)nextID, can.getUnassignedDMC());

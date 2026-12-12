@@ -52,6 +52,7 @@ public:
     static LogLevel getLogLevel();
     static uint32_t getLastLogTime();
     static boolean isDebug();
+    static String   logSnapshot();   // in-RAM ring of recent log lines (web /api/log)
 private:
     static LogLevel  logLevel;
     static uint32_t  lastLogTime;

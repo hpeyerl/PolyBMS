@@ -82,6 +82,22 @@ bool Mcp2518fdBackend::transmit(const CanFrame &f)
     return true;
 }
 
-CanPollResult Mcp2518fdBackend::poll() { return CanPollResult::Idle; }
+CanPollResult Mcp2518fdBackend::poll()
+{
+    if (!running_ || !mcp_) return CanPollResult::Idle;
+    // CiTREC bit 20 (TXBO) = transmitter bus-off. Unlike TWAI there is no driver
+    // auto-recovery, so detect it and recover by cycling the mode. Left unhandled
+    // the controller stays off and takes RX down with it.
+    const uint32_t trec = mcp_->errorCounters();
+    if (trec & (1UL << 20)) {
+        Logger::warn("CAN(MCP2518FD): bus-off (TEC=%u), recovering...",
+                     (unsigned)((trec >> 8) & 0xFF));
+        mcp_->setOperationMode(ACAN2517FDSettings::Configuration);
+        mcp_->setOperationMode(ACAN2517FDSettings::Normal20B);
+        Logger::warn("CAN(MCP2518FD): recovered from bus-off");
+        return CanPollResult::Recovered;
+    }
+    return CanPollResult::Idle;
+}
 
 #endif // MAX_CAN_BUSES > 1

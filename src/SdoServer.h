@@ -16,10 +16,13 @@
 // =============================================================================
 #include <stdint.h>
 #include "bms_config.h"
-#include "can/ICanBackend.h"   // CanFrame (not used directly; kept for parity)
+#include "model/BMSModule.h"     // BMS_MAX_CELLS
+#include "pool/pool_config.h"    // BMS_MAX_MODULES (pool capacity)
+#include "can/ICanBackend.h"     // CanFrame (not used directly; kept for parity)
 
-// Largest segmented object = cell-voltage domain: 2 bytes * every cell slot.
-#define SDO_BUF_MAX  (2 * MAX_MODULES_TOTAL * BMW_I3_CELLS_PER_MOD)
+// Largest segmented object = cell-voltage domain: 2 bytes * worst-case cell count
+// (every pool slot filled to the max per-module geometry).
+#define SDO_BUF_MAX  (2 * BMS_MAX_MODULES * BMS_MAX_CELLS)
 
 class SdoServer {
 public:
