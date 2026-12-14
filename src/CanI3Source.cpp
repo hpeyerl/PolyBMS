@@ -30,6 +30,7 @@ void CanI3Source::service()
         pool_->setTemp(h, 0, d.temp[0]);
         pool_->setTemp(h, 1, d.temp[1]);
         pool_->setFlags(h, 0);                 // i3 CSC has no fault register
+        pool_->setBalanceMask(h, d.balMask);   // per-cell bleeding flags (display)
         pool_->markSeen(h, d.lastSeenMs);      // pool gates liveness on this
     }
 }

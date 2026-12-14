@@ -40,6 +40,8 @@ struct I3SlaveData {
     bool     fresh;         // true = new data since last read by CanI3Source
     uint32_t lastSeenMs;    // millis() timestamp of last received frame
     uint8_t  dmcBytes[8];   // raw DMC bytes from 0x4A0 reply (enumeration)
+    uint16_t balMask;       // per-cell "balancing now" flags (bit c = cell c bleeding),
+                            // from bit 7 of each cell-voltage frame's high byte
 };
 
 class CANManager {
@@ -60,6 +62,17 @@ public:
     void sendI3AssignID(uint8_t newID, const uint8_t dmcBytes[8], int bus = 0);
     void sendI3ResetAllIDs(uint8_t maxID = 14, int bus = 0);
     void sendI3BalanceReset(int bus = 0);
+
+    // Manual balance test (BMWI3): set a per-module bleed target in mV. The next
+    // sendBMWI3Command() poll puts this target in bytes[0-1] for that module's
+    // slot, so its CSC bleeds any cell above it. targetMv = 0 clears it (stop).
+    // enByte = the command byte[4] to send for that slot while balancing - lets us
+    // test which enable encoding the CSC wants without a rebuild (0x28 = our SME
+    // 0x20 + SimpBMS balance bit 0x08; 0x08 = SimpBMS exact). Default 0x28.
+    // Guarded/manual only - there is no auto-balancer yet.
+    void setI3BalanceTarget(int bus, int addr, uint16_t targetMv, uint8_t enByte = 0x28);
+    uint16_t getI3BalanceTarget(int bus, int addr) const;
+    uint16_t getI3BalMask(int bus, int addr) const;   // per-cell bleeding flags
 
     // TX - Mini-E periodic command (CSC_VARIANT_MINIE, called from main loop per bus)
     void sendMiniECommand(int bus);
@@ -117,9 +130,15 @@ private:
 
     // Accumulator for multi-sub-frame i3 cell sets
     struct I3CellAcc {
-        float   cells[12];
-        uint8_t framesRx;   // bitmask: bits 0/1/2 = sub-frames 0/1/2 received
+        float    cells[12];
+        uint8_t  framesRx;   // bitmask: bits 0/1/2 = sub-frames 0/1/2 received
     } i3acc[MAX_CAN_BUSES][I3_MAX_MODS];
+
+    // Manual BMWI3 balance test: per-module bleed target in mV (0 = off) and the
+    // command byte[4] enable encoding to use for that slot. The periodic command
+    // poll writes these into the module's slot command.
+    uint16_t i3BalTargetMv[MAX_CAN_BUSES][I3_MAX_MODS];
+    uint8_t  i3BalEnByte  [MAX_CAN_BUSES][I3_MAX_MODS];
 
     // Mini-E command sequencer state (per bus)
     uint8_t  miniE_nextmes[MAX_CAN_BUSES];   // 0x00..0x0B, wraps at 0x0C

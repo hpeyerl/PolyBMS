@@ -91,7 +91,8 @@ void SerialConsole::printMenu()
     Logger::console("  A          Assign next ID to found unassigned CSC");
     Logger::console("  Z          Reset all CSC IDs (use before re-enumeration)");
     Logger::console("  K          Send balance reset frame (0x0B0)");
-    Logger::console("  W          Send wake frame (0x130)\n");
+    Logger::console("  W          Send wake frame (0x130)");
+    Logger::console("  BALTEST=<bus>,<mod>,<mV>   Manually bleed one i3 module to mV (0=stop)\n");
 
     Logger::console("--- CAN ---");
     Logger::console("  X          Stop CAN TX+RX");
@@ -278,6 +279,22 @@ void SerialConsole::handleConfigCmd()
             needSave = true;
             Logger::console("Modules in series: %d", newValue);
         } else Logger::console("Invalid (1-20)");
+    }
+    else if (cmdString == "BALTEST") {
+        // BALTEST=<bus>,<mod>,<targetmV>  - manually bleed one BMWI3 module down
+        // to targetmV (its CSC drains cells above it). targetmV=0 stops it.
+        char *p = (char *)(cmdBuffer + i);
+        int bb = strtol(p, &p, 0); if (*p == ',') p++;
+        int mm = strtol(p, &p, 0); if (*p == ',') p++;
+        int mv = strtol(p, &p, 0); if (*p == ',') p++;
+        int en = (*p) ? strtol(p, &p, 0) : 0x28;   // optional enable byte, default 0x28
+        if (bb >= 0 && mm >= 1 && mv >= 0 && mv <= 4500) {
+            can.setI3BalanceTarget(bb, mm, (uint16_t)mv, (uint8_t)en);
+            if (mv) Logger::console("BALTEST bus=%d mod=%d -> bleed to %dmV (en=0x%02X)", bb, mm, mv, en);
+            else    Logger::console("BALTEST bus=%d mod=%d -> STOP", bb, mm);
+        } else {
+            Logger::console("Format: BALTEST=<bus>,<mod>,<targetmV>[,<enByte>]  (mV 0=stop)");
+        }
     }
     else if (cmdString == "NUMPARALLEL") {
         if (newValue >= 1 && newValue <= 4) {

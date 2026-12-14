@@ -35,6 +35,7 @@ public:
     void setFlags(int handle, uint32_t flags)           override;
     void setSourceLabel(uint8_t sourceId, const char *label) override;
     void setSlaveLabel(int handle, const char *label) override;
+    void setBalanceMask(int handle, uint16_t mask) override;
 
     // UI/log label for a sourceId ("" if the source never registered one).
     const char *getSourceLabel(uint8_t sourceId) const;

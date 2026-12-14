@@ -310,3 +310,68 @@ Reset reason line, now in the ring). RESTORE faultRestart once root-caused.
 - [ ] Core host-test purity: PackManager still uses Arduino String / millis /
   Logger. Deferred to the planned code-audit pass.
 - [ ] Rotate `bmwpack1` (WiFi/OTA password) - Herb action.
+
+## i3 cell balancing: protocol confirmed + manual bleed test (2026-12-14, Herb-directed)
+
+Goal (Herb): inter-module balancing WITHOUT disassembly, driving the i3 CSCs'
+built-in per-cell bleed resistors (no external resistors, no CSC reflash - the CSC
+is a sealed CAN peripheral; the master commands it).
+
+Protocol confirmed against references (we LEARNED/USED these - credit kept in source):
+- SimpBMS / BMWI3BMS, Tom de Bree (Simp ECO Engineering), MIT (c)2019 -
+  https://github.com/Tom-evnut/BMWI3BMS  (the originating master)
+- mbuhansen BMW-i3-Balancing-Controller (derived from the above) - confirmed the
+  balance encoding and the bit-7 balance-active flag.
+- NOT BMWPhevBMS - that is the BMW *PHEV* pack (bq76PL455A over serial), a different
+  protocol. The old "BMWPhevBMS" credit comment on the CRC table was wrong; fixed.
+
+Balance mechanism (module-level via target voltage, matches the physics):
+- Command 0x080+N bytes[0-1] = bleed target mV LE. CSC bleeds any of its 12 cells
+  above that target. Idle target 0x10C7 (4295mV) is above every cell => nothing
+  bleeds. Lower it for a module => that module's CSC drains cells above the target.
+- SimpBMS uses byte[4]=0x08 to enable; OUR command (reverse-engineered from a real
+  SME capture) carries byte[4]=0x20 always. We kept 0x20 and gate purely on the
+  target (H2), to be VALIDATED against the module's own reply before trusting it.
+- Observation (free): each cell-voltage frame sets bit 7 of the cell's high byte
+  while that cell is bleeding. Prior decode used raw 16-bit + <5000 test, which
+  silently DROPPED balancing cells - fixed (mask &0x3F, extract bit7 as balMask).
+
+Implemented (manual/guarded, no auto-balancer):
+- RX: i3 cell decode masks bit7 -> per-cell balMask (CANManager), fixes the drop bug.
+- TX: setI3BalanceTarget(bus,addr,mV); sendBMWI3Command writes it into that slot.
+- Console: BALTEST=<bus>,<mod>,<mV>  (mV 0=stop).
+- Plumbed balMask -> BMSModule.balanceMask -> /api/data "bal" -> web UI (BAL badge +
+  per-cell outline/triangle).
+
+TEST RESULT (2026-12-14, on .209): BALANCING CONFIRMED. Drove CAN1:CSC1 (3.765V).
+- byte[4]=0x20 (ours) and 0x28: NO balancing.
+- byte[4]=0x08 (SimpBMS exact): ENGAGED - the bled cell's terminal voltage SAGGED
+  under the resistor load (3.765 -> 3.724 sustained ~1-2 min), proving the bleed FET
+  turned on. At 100mA the net charge removed was negligible, so the cell RECOVERED to
+  3.765 when bleeding stopped. So 0x08 is the enable; our captured 0x20 is NOT it.
+- STOP: raising the target above all cells (nothing qualifies) or clearing (reverts
+  to 0x20, no enable) stops it. Controllable. No CSC floor blocked it at 3.76V.
+- NOTE: no CSC reflash, no external resistors - commanded over CAN as predicted.
+
+STILL TO RESOLVE (uncommitted/unbuilt edits already staged for next session):
+- The per-cell balance MASK is not decoded correctly: 0x10N bytes[4-5] read 0xFFF
+  (constant, false positive); bit7 of cell frames read 0x000 even while bleeding.
+  Neither is the real mask on these SME-variant modules. STAGED: log raw 0x10N/0x1CN
+  frames to /api/can to find the true bitmask; dropped the 0xFFF decode.
+- Add a proper per-bus balance-reset endpoint (0x0B0 only reaches bus 0 today;
+  CSC1 is bus 1) for an explicit stop, plus auto-reset on "Stop".
+- Then: auto-balancer + "Balance Pack" button.
+FLASHED on .209 = the enable-byte-adjustable build (en configurable via /api/baltest
+"en" field or BALTEST=bus,mod,mv,en). Working tree has further UNBUILT edits.
+
+Open / deferred:
+- [ ] Validate byte[4]: is 0x20 sufficient, or is 0x08 the real enable? (empirical)
+- [ ] Auto-balancer: at top-of-charge, target = packLowCell + hyst, duty-cycled,
+  inhibited in drive / on charger-heartbeat loss (balanceInhibit already exists).
+      Only earns its keep on SMALL drift; big gaps still need manual top-up.
+      UI affordance (Herb): a single "Balance Pack" button = arm the per-module
+      bleed (already built) across ALL modules to the common target, wrapped in the
+      auto-logic above. The per-module BALTEST/bleed is the primitive it calls.
+- [ ] CM3 dashboard BMS page + SDO object: surface per-cell balancing (Herb, later).
+- [ ] balanceVoltage/balancingEnabled settings still vestigial until the auto path
+  uses them.

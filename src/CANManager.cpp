@@ -21,6 +21,8 @@ CANManager::CANManager()
 {
     memset(i3data, 0, sizeof(i3data));
     memset(i3acc,  0, sizeof(i3acc));
+    memset(i3BalTargetMv, 0, sizeof(i3BalTargetMv));
+    memset(i3BalEnByte,   0, sizeof(i3BalEnByte));
     memset(unassignedDMC, 0, sizeof(unassignedDMC));
     for (int b = 0; b < MAX_CAN_BUSES; b++) {
         backends[b]        = nullptr;
@@ -238,10 +240,17 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
             int sub  = type - 0x12;  // 0=cells1-3, 1=cells4-6, 2=cells7-9, 3=cells10-12
             int base = sub * 3;
             for (int c = 0; c < 3; c++) {
-                uint16_t raw = (uint16_t)msg.data[c * 2] |
-                               ((uint16_t)msg.data[c * 2 + 1] << 8);
-                if (raw > 0 && raw < 5000) {
-                    i3acc[bus][mod].cells[base + c] = raw * 0.001f;
+                uint8_t  lo = msg.data[c * 2];
+                uint8_t  hi = msg.data[c * 2 + 1];
+                // The CSC reports a 14-bit voltage; the top 2 bits of the high byte
+                // are flags (bit 7 is set while balancing), so mask with 0x3F for the
+                // voltage. (Previously this used the raw 16-bit value and the <5000
+                // test silently DROPPED any balancing cell - fixed here. The balance
+                // state comes from the 0x10N status frame, not bit 7, which is not a
+                // reliable per-cell indicator on these real-SME modules.)
+                uint16_t mv = (uint16_t)lo | ((uint16_t)(hi & 0x3F) << 8);
+                if (mv > 0 && mv < 5000) {
+                    i3acc[bus][mod].cells[base + c] = mv * 0.001f;
                 }
             }
             i3acc[bus][mod].framesRx |= (1 << sub);
@@ -250,8 +259,6 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
                 i3data[bus][mod].fresh      = true;
                 i3data[bus][mod].lastSeenMs = millis();
                 i3acc[bus][mod].framesRx    = 0;
-                Logger::debug("CAN RX: mod %d cells updated (%.3fV avg)",
-                              mod, (i3data[bus][mod].cellV[0] + i3data[bus][mod].cellV[11]) / 2.0f);
             }
             return;
         }
@@ -280,9 +287,18 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
             return;
         }
 
-        // Heartbeat: type 0x10 — keep module alive timestamp
+        // Heartbeat / status: type 0x10. Per SimpBMS/mbuhansen the module's per-cell
+        // balance bitmask lives here: data[4] = low 8 cells, low nibble of data[5] =
+        // upper 4 cells (12 bits). CONFIRMED on the bench: reads 0xFFF while a module
+        // actively bleeds (target below every cell), 0x000 when idle. This is the
+        // authoritative balance indicator (bit 7 of the cell frames is NOT reliable
+        // on these real-SME modules).
         if (type == 0x10) {
             i3data[bus][mod].lastSeenMs = millis();
+            if (dlc >= 6) {
+                i3data[bus][mod].balMask =
+                    (uint16_t)msg.data[4] | ((uint16_t)(msg.data[5] & 0x0F) << 8);
+            }
             return;
         }
 
@@ -434,7 +450,10 @@ void CANManager::sendI3BalanceReset(int bus)
 // Mini-E support (CSC_VARIANT_MINIE)
 // =============================================================================
 
-// CRC8 finalxor table from reference implementation (Tom-evnut/BMWPhevBMS)
+// CRC8 per-id finalxor table from SimpBMS / BMWI3BMS (Tom de Bree, Simp ECO
+// Engineering, MIT, (c) 2019; https://github.com/Tom-evnut/BMWI3BMS). Shared by
+// the Mini-E and BMW i3 command CRC. (Was mis-credited to BMWPhevBMS, which is a
+// different - serial/bq76 - protocol.)
 static const uint8_t miniE_finalxor[12] = {
     0xCF, 0xF5, 0xBB, 0x81, 0x27, 0x1D, 0x53, 0x69, 0x02, 0x38, 0x76, 0x4C
 };
@@ -527,11 +546,22 @@ void CANManager::sendBMWI3Command(int bus)
     for (uint8_t slot = 0; slot < 8; slot++) {
         uint32_t msgId = MINIE_CMD_BASE | slot;
         uint8_t buf[8];
-        buf[0] = 0xC7;
-        buf[1] = 0x10;
+        // Bytes[0-1] are the bleed target (little-endian mV): the CSC balances any
+        // cell above it. Normal idle target 0x10C7 (4295mV) is above every cell,
+        // so nothing bleeds. A manual balance test lowers it for one module so its
+        // CSC drains the cells above the chosen level. (Target-in-command scheme
+        // per SimpBMS/BMWI3BMS, Tom de Bree; our byte[4]=0x20 is the real-SME
+        // capture value rather than SimpBMS's 0x08 - validated against the module's
+        // own balance-flag reply.)
+        uint16_t tgt = i3BalTargetMv[bus][slot + 1];   // slot s <-> module index s+1
+        uint16_t t   = (tgt != 0) ? tgt : 0x10C7;
+        buf[0] = t & 0xFF;
+        buf[1] = (t >> 8) & 0xFF;
         buf[2] = 0x00;
         buf[3] = d4;
-        buf[4] = 0x20;
+        // byte[4]: normal SME capture value 0x20; while this slot is bleed-targeted,
+        // use its configured enable encoding (default 0x28 = 0x20 | SimpBMS 0x08).
+        buf[4] = (tgt != 0) ? i3BalEnByte[bus][slot + 1] : 0x20;
         buf[5] = 0x00;
         buf[6] = counter;
         buf[7] = miniEChecksum(msgId, buf, 8, slot);
@@ -539,6 +569,30 @@ void CANManager::sendBMWI3Command(int bus)
     }
 
     bmwI3_counter[bus]++;
+}
+
+// Manual BMWI3 balance test accessors. addr is the 1-based module index (CSC id+1).
+void CANManager::setI3BalanceTarget(int bus, int addr, uint16_t targetMv, uint8_t enByte)
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return;
+    i3BalTargetMv[bus][addr] = targetMv;
+    i3BalEnByte[bus][addr]   = enByte;
+    if (targetMv)
+        Logger::info("CAN%d mod %d balance target %umV (en=0x%02X)", bus, addr, targetMv, enByte);
+    else
+        Logger::info("CAN%d mod %d balance target cleared", bus, addr);
+}
+
+uint16_t CANManager::getI3BalanceTarget(int bus, int addr) const
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return 0;
+    return i3BalTargetMv[bus][addr];
+}
+
+uint16_t CANManager::getI3BalMask(int bus, int addr) const
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return 0;
+    return i3data[bus][addr].balMask;
 }
 
 void CANManager::sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t len, bool extended)

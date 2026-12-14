@@ -19,6 +19,7 @@ BMSModule::BMSModule()
     moduleAddress = 0;
     busIndex      = 0;
     localLabel[0] = '\0';
+    balanceMask   = 0;
     numCells      = 0;   // set by the module's slave driver
     numTemps      = 0;
 }
@@ -44,6 +45,8 @@ void BMSModule::setIgnoreCell(float t)    { ignoreCell = t; }
 void BMSModule::settempsensor(int s)      { sensorSel = s; }
 void BMSModule::setFaults(uint8_t f)      { faults = f; }
 void BMSModule::setAlerts(uint8_t a)      { alerts = a; }
+void     BMSModule::setBalanceMask(uint16_t m) { balanceMask = m; }
+uint16_t BMSModule::getBalanceMask() const     { return balanceMask; }
 void BMSModule::setModuleVoltage(float v) { moduleVolt = v; }
 
 void BMSModule::setCellVoltage(int cell, float v)

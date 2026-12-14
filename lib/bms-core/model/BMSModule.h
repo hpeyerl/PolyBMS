@@ -69,6 +69,10 @@ public:
     void setModuleVoltage(float v);
     void setFaults(uint8_t f);
     void setAlerts(uint8_t a);
+    // Per-cell "balancing now" bitmask (bit c = cell c bleeding). Source-set;
+    // display only. 0 = not balancing / source has no balance telemetry.
+    void     setBalanceMask(uint16_t m);
+    uint16_t getBalanceMask() const;
 
     // Cells below this V are excluded from min/avg
     void setIgnoreCell(float thresh);
@@ -88,6 +92,7 @@ private:
     uint8_t moduleAddress;
     uint8_t busIndex;      // CAN bus this module is on (0-based)
     char    localLabel[12]; // source-given slave label (e.g. "CSC5"); "" if unset
+    uint16_t balanceMask;  // per-cell bleeding flags (display only; 0 if unknown)
     uint8_t numCells;      // active cells (0 until a slave sets geometry)
     uint8_t numTemps;      // active temperature sensors
 };

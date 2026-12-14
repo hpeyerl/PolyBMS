@@ -37,4 +37,8 @@ public:
     // Per-slave label the source gives one module (e.g. "CSC5", "S3"). Lets the UI
     // show "<sourceLabel>:<slave>" with the source owning its own dialect naming.
     virtual void setSlaveLabel(int /*handle*/, const char * /*label*/) {}
+
+    // Per-cell balancing bitmask for display (sources that have balance telemetry).
+    // Default no-op so sources without it need no change.
+    virtual void setBalanceMask(int /*handle*/, uint16_t /*mask*/) {}
 };

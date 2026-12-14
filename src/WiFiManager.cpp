@@ -100,6 +100,11 @@ h1{text-align:center;font-size:1.2rem;padding:.8rem;color:var(--ok)}
 .module h3{font-size:.8rem;margin-bottom:.5rem;display:flex;justify-content:space-between}
 .src{font-size:.65rem;font-weight:600;padding:1px 5px;margin-left:5px;border-radius:4px;background:#334155;color:#cbd5e1;vertical-align:middle}
 .cells{display:grid;grid-template-columns:1fr 1fr;gap:.25rem}
+.cell.baln{outline:1px solid #38bdf8;border-radius:4px}
+.balbadge{font-size:.6rem;background:#38bdf8;color:#021;padding:1px 5px;border-radius:6px;margin-left:.4rem;vertical-align:middle}
+.balctl{margin-top:.4rem}
+.bbtn{font-size:.72rem;padding:4px 9px;border:1px solid #38bdf8;background:transparent;color:#38bdf8;border-radius:6px;cursor:pointer}
+.bbtn.stop{border-color:#f59e0b;color:#f59e0b}
 .cell{background:#0f172a;border-radius:.25rem;padding:.25rem .4rem;display:flex;align-items:center;gap:.3rem;font-size:.74rem}
 .cn{width:1.6rem;color:var(--sub)}.cv{width:3.2rem;font-weight:600}
 .bar{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
@@ -236,16 +241,29 @@ async function fetchData(){
     m.innerHTML='';
     (d.modules||[]).forEach(mod=>{
       let cells='';
+      const bal=mod.bal||0;
+      const tgt=Math.round(d.lowCell*1000)+5;   // bleed target = just above pack low cell
       (mod.cells||[]).forEach((v,i)=>{
-        cells+=`<div class="cell"><span class="cn">C${i+1}</span><span class="cv ${vc(v)}">${v.toFixed(3)}</span><div class="bar"><div class="bf" style="width:${barPct(v)}%;background:${v<3.0?'#ef4444':v<3.3?'#f59e0b':'#22c55e'}"></div></div></div>`;
+        const bz=(bal>>i)&1;
+        cells+=`<div class="cell${bz?' baln':''}"><span class="cn">C${i+1}${bz?' ▽':''}</span><span class="cv ${vc(v)}">${v.toFixed(3)}</span><div class="bar"><div class="bf" style="width:${barPct(v)}%;background:${v<3.0?'#ef4444':v<3.3?'#f59e0b':'#22c55e'}"></div></div></div>`;
       });
       m.innerHTML+=`<div class="module${mod.faulted?' faulted':''}">
-        <h3><span class="src">${mod.src||'?'}${mod.slave?':'+mod.slave:' #'+mod.addr}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
+        <h3><span class="src">${mod.src||'?'}${mod.slave?':'+mod.slave:' #'+mod.addr}${bal?'<span class="balbadge">BAL</span>':''}</span><span>${mod.voltage.toFixed(3)}V</span></h3>
         <div class="cells">${cells}</div>
         <div class="temps">T1: ${mod.t1.toFixed(1)}C &nbsp; T2: ${mod.t2.toFixed(1)}C${mod.faulted?' &nbsp; <span class="err">[FAULT]</span>':''}</div>
+        <div class="balctl">${(mod.baltgt>0)
+          ? `<button class="bbtn stop" onclick="doBal(${mod.bus},${mod.addr},0)">Stop bleed (set ${mod.baltgt}mV)</button>`
+          : `<button class="bbtn" onclick="doBal(${mod.bus},${mod.addr},${tgt})">Bleed ▼ to ${tgt}mV</button>`}</div>
       </div>`;
     });
   } catch(e){}
+}
+
+async function doBal(bus,mod,mv){
+  try{
+    await fetch('/api/baltest',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bus,mod,mv})});
+    fetchData();
+  }catch(e){}
 }
 
 async function fetchCAN(){
@@ -401,6 +419,9 @@ bool WiFiManager::begin()
             mo["t1"]      = m.getTemperature(0);
             mo["t2"]      = m.getTemperature(1);
             mo["faulted"] = (m.getFaults() || m.getAlerts()) ? true : false;
+            mo["bal"]     = m.getBalanceMask();   // per-cell bleeding bitmask (0 = none)
+            mo["bus"]     = m.getBus();            // numeric bus index (for /api/baltest)
+            mo["baltgt"]  = can.getI3BalanceTarget(m.getBus(), m.getAddress()); // 0 = off
             JsonArray cells = mo["cells"].to<JsonArray>();
             for (int c = 0; c < m.getNumCells(); c++)
                 cells.add(m.getCellVoltage(c));
@@ -524,6 +545,27 @@ bool WiFiManager::begin()
                 char buf[64]; snprintf(buf,sizeof(buf),"{\"ok\":false,\"error\":\"TWAI 0x%02X\"}",res);
                 req->send(200,"application/json",buf);
             }
+        }
+    );
+
+    // --- POST /api/baltest -> manual i3 bleed {bus, mod, mv} (mv 0 = stop) ---
+    server->on("/api/baltest", HTTP_POST,
+        [](AsyncWebServerRequest *req) {},
+        nullptr,
+        [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t, size_t) {
+            JsonDocument jdoc;
+            if (deserializeJson(jdoc, data, len)) {
+                req->send(400,"application/json","{\"ok\":false,\"error\":\"json\"}"); return;
+            }
+            int bus = jdoc["bus"] | -1;
+            int mod = jdoc["mod"] | -1;
+            int mv  = jdoc["mv"]  | -1;
+            int en  = jdoc["en"]  | 0x28;   // byte[4] enable encoding (default 0x28)
+            if (bus < 0 || mod < 1 || mv < 0 || mv > 4500) {
+                req->send(400,"application/json","{\"ok\":false,\"error\":\"bad params\"}"); return;
+            }
+            can.setI3BalanceTarget(bus, mod, (uint16_t)mv, (uint8_t)en);
+            req->send(200,"application/json","{\"ok\":true}");
         }
     );
 

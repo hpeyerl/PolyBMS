@@ -108,6 +108,11 @@ void PackManager::setSlaveLabel(int handle, const char *label)
     if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setLocalLabel(label);
 }
 
+void PackManager::setBalanceMask(int handle, uint16_t mask)
+{
+    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setBalanceMask(mask);
+}
+
 // ---------------------------------------------------------------------------
 // recomputePack - aggregate the current pool into pack-level values.
 // Call once per cycle after sources have serviced. Geometry-neutral.
