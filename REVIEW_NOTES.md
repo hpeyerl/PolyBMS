@@ -375,3 +375,30 @@ Open / deferred:
 - [ ] CM3 dashboard BMS page + SDO object: surface per-cell balancing (Herb, later).
 - [ ] balanceVoltage/balancingEnabled settings still vestigial until the auto path
   uses them.
+
+## Design: balancing in a MIXED-SOURCE pack (i3 + Tesla etc.)
+
+Split POLICY (pack-level, source-agnostic) from MECHANISM (per-source):
+- Policy: the auto-balancer computes ONE global target (pack-low-cell + hyst) from
+  ALL cells in the pool - i3, Tesla, whatever. PackManager is already geometry-/
+  source-neutral (low/high cell, SoC span every source). "When to balance" (top of
+  charge, inhibit in drive / on charger-heartbeat loss) is also global. Written once.
+- Mechanism: balancing becomes a method on the ModuleSource interface, e.g.
+  setBalanceTarget(handle, mV). CanI3Source implements it with the 0x080/0x08 command
+  (done). A future TeslaSource implements it with Tesla's BMB balance protocol on its
+  own interface. The pack-level balancer calls the method on each module's owning
+  source and never knows the difference.
+- Refactor it motivates: today's CANManager::setI3BalanceTarget is i3-specific.
+  Generalize to a pool/source-dispatched call (pack says "balance handle H to T",
+  pool routes to H's source). Same multi-protocol-per-interface design as the UI
+  config want above - balancing is another axis of it. "Balance Pack" button and the
+  auto-balancer then work unchanged across sources.
+- Valid because a per-CELL voltage target works across chemistries: i3 (NMC) and
+  Tesla (NCA) both ~3.0-4.2V. Balancing protects the extremes (cell-voltage based),
+  so chemistry/capacity differences don't break the target (the lowest-capacity
+  module still defines usable range - a pack-design reality, not a balancer problem).
+  Different bleed currents per source are fine; the balancer only gates on the target.
+- The real unknown is physical, not architectural: HOW Tesla modules are read/commanded
+  (isoSPI to their BMBs, or a Tesla-module-to-CAN board) and Tesla's exact balance
+  command - needs its own reverse-engineering/reference, like the i3 did. The clean
+  part is the abstraction; the work is one more source driver.
