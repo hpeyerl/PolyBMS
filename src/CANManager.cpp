@@ -448,6 +448,11 @@ void CANManager::sendI3BalanceReset(int bus)
 
 // =============================================================================
 // Mini-E support (CSC_VARIANT_MINIE)
+//
+// The Mini-E CSC CAN protocol decode (frame layout, command sequencing, CRC)
+// originates in SimpBMS / BMWI3BMS (Tom de Bree, Simp ECO Engineering, MIT,
+// (c) 2019; https://github.com/Tom-evnut/BMWI3BMS), alongside the BMW i3 CSC
+// support it shares code with.
 // =============================================================================
 
 // CRC8 per-id finalxor table from SimpBMS / BMWI3BMS (Tom de Bree, Simp ECO

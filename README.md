@@ -3,18 +3,66 @@
 A modular battery management system for second-life EV/ESS packs - **many slave
 protocols, many CAN/serial interfaces, many displays**, on a shared core.
 
-Built from two codebases:
-- `bmw-i3-bms-tcan485` (hpeyerl) - multi-bus CAN acquisition, per-bus slave variant,
-  compile-time board table, CANopen SDO server.
-- `M5Dial-BMS` (robertwa1974) - Tesla / PHEV / Mini-E slave drivers, LVGL UI.
+## Features
 
-See `docs/ARCHITECTURE.md` for the design.
+- **Mixed-slave packs.** One pack can combine different cell-monitor types at
+  once - BMW i3 CSC, BMW Mini-E CSC (both CAN), and Tesla BQ76PL536A CMU
+  (UART daisy-chain) - all feeding a single source-agnostic module pool.
+- **Multi-bus, multi-transport.** Native TWAI plus SPI CAN (MCP2515 / MCP2518FD),
+  and serial, each bus running its own slave dialect. Bus topology is a
+  compile-time board table; the slave variant per bus is runtime/NVS config.
+- **On-board display, pluggable.** An LVGL UI on the M5Stack Dial (round LCD +
+  encoder) runs the BMS self-contained. The UI is board-neutral; a new panel is
+  a new display driver, not a UI rewrite.
+- **Headless + web.** Boards with no screen run the same core with a web
+  dashboard and a serial console.
+- **Vehicle integration.** SimpBMS/Victron summary CAN TX and a CANopen SDO
+  server (for the EVJ55 dashboard), with charger-heartbeat balance inhibit.
+- **Active balancing.** Per-cell bleed control on i3 CSCs, commanded to a common
+  pack target (the basis for source-agnostic pack balancing).
+
+## Supported slaves
+
+| Slave | Transport | Cells | Source |
+|---|---|---|---|
+| BMW i3 CSC   | CAN  | 12 | `CanI3Source` (`CSC_VARIANT_BMWI3`) |
+| BMW Mini-E CSC | CAN | 12 | `CanI3Source` (`CSC_VARIANT_MINIE`) |
+| Tesla BQ76PL536A | UART | 6 | `TeslaSerialSource` |
+
+## Screenshots
+
+M5 Dial UI - pack summary, per-module cells, settings/status. _(placeholders;
+drop PNGs in `docs/images/`.)_
+
+![Pack summary page](docs/images/dial-pack.png)
+![Per-module cell detail](docs/images/dial-module.png)
+![Settings / status page](docs/images/dial-settings.png)
 
 ## Build
 
 ```bash
-pio run -e t_can485     # LilyGo T-CAN485 (classic ESP32, 1 CAN bus)
-pio run -e t_2can_fd    # LilyGo T-2CAN-FD (ESP32-S3, TWAI + MCP2518FD)
+pio run -e t_can485     # LilyGo T-CAN485  (classic ESP32, 1 CAN bus, headless)
+pio run -e t_2can_fd    # LilyGo T-2CAN-FD (ESP32-S3, TWAI + MCP2518FD, headless)
+pio run -e m5dial       # M5Stack Dial     (ESP32-S3, LVGL UI + encoder)
 ```
 
-MIT (inherits the TeslaBMS/SimpBMS lineage).
+See `docs/ARCHITECTURE.md` for the design.
+
+## Credits
+
+PolyBMS merges and builds on earlier work:
+
+- **SimpBMS / BMWI3BMS** - Tom de Bree, Simp ECO Engineering (MIT, (c) 2019;
+  https://github.com/Tom-evnut/BMWI3BMS). The **BMW i3 and Mini-E CSC CAN
+  protocol** decode and command CRC originate here.
+- **TeslaBMS lineage** - the Tesla BQ76PL536A UART protocol (ADC scaling,
+  Steinhart-Hart temps, chain enumeration).
+- **M5Dial-BMS** - robertwa1974
+  (https://github.com/robertwa1974/M5Dial-BMS). The **LVGL M5 Dial UI** and the
+  **ESP32-S3 port of the Tesla CMU UART driver**.
+- **bmw-i3-bms-tcan485** - hpeyerl. Multi-bus CAN acquisition, the compile-time
+  board table, and the CANopen SDO server.
+
+## License
+
+MIT (inherits the TeslaBMS / SimpBMS lineage).
