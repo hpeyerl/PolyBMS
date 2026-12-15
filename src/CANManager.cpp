@@ -360,7 +360,7 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
     // Any frame outside the CSC range means an external device (inverter/charger)
     // is present that will ACK our Victron summary frames.
     if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
-    wifiLogCAN(id, (uint8_t *)msg.data, dlc);
+    wifiLogCAN((uint8_t)bus, id, (uint8_t *)msg.data, dlc);
 }
 
 bool  CANManager::getChargerActive() const {
@@ -616,7 +616,7 @@ void CANManager::sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t le
     // state (e.g. bus-off) - in which case nothing went out, so skip the WiFi
     // log too, matching the pre-refactor early-return behaviour.
     if (!backends[bus]->transmit(f)) return;
-    wifiLogCAN(id, f.data, f.len);
+    wifiLogCAN((uint8_t)bus, id, f.data, f.len);
 }
 
 // Stop transmitting the pack-derived SimpBMS frames (0x373 cell summary,

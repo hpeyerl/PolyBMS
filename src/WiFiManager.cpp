@@ -18,6 +18,7 @@
 // =============================================================================
 #include "WiFiManager.h"
 #include "CANManager.h"
+#include "GvretServer.h"    // GVRET/SavvyCAN network server
 #include "bms_config.h"
 #include "board_config.h"   // kNumBuses (per-bus interface config UI)
 #include "pool/PackManager.h"
@@ -57,18 +58,23 @@ struct CANLogEntry {
     uint32_t id;
     uint8_t  data[8];
     uint8_t  len;
+    uint8_t  bus;
     uint32_t ts;
 };
 static CANLogEntry canLog[CAN_LOG_SIZE];
 static int canLogHead  = 0;
 static int canLogCount = 0;
 
-void wifiLogCAN(uint32_t id, uint8_t *data, uint8_t len)
+// GVRET/SavvyCAN server (file-static, like the AsyncWebServer above).
+static GvretServer gvret;
+
+void wifiLogCAN(uint8_t bus, uint32_t id, uint8_t *data, uint8_t len)
 {
-    canLog[canLogHead] = { id, {0}, len, millis() };
+    canLog[canLogHead] = { id, {0}, len, bus, millis() };
     memcpy(canLog[canLogHead].data, data, len < 8 ? len : 8);
     canLogHead = (canLogHead + 1) % CAN_LOG_SIZE;
     if (canLogCount < CAN_LOG_SIZE) canLogCount++;
+    gvret.pushFrame(bus, id, data, len, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +160,7 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
     <div id="txresult" style="font-size:.72rem;margin-top:.3rem;color:var(--sub)"></div>
   </div>
   <table id="canTable">
-    <thead><tr><th>ms</th><th>ID</th><th>Len</th><th>Data</th></tr></thead>
+    <thead><tr><th>ms</th><th>Bus</th><th>ID</th><th>Len</th><th>Data</th></tr></thead>
     <tbody id="canBody"></tbody>
   </table>
 </div>
@@ -279,7 +285,7 @@ async function fetchCAN(){
   try{
     const r=await fetch('/api/can'); const d=await r.json();
     const b=document.getElementById('canBody');
-    b.innerHTML=d.map(f=>`<tr><td>${f.ts}</td><td style="color:#38bdf8">0x${f.id.toString(16).toUpperCase().padStart(3,'0')}</td><td>${f.len}</td><td>${f.data}</td></tr>`).join('');
+    b.innerHTML=d.map(f=>`<tr><td>${f.ts}</td><td>CAN${f.bus}</td><td style="color:#38bdf8">0x${f.id.toString(16).toUpperCase().padStart(3,'0')}</td><td>${f.len}</td><td>${f.data}</td></tr>`).join('');
   }catch(e){}
 }
 
@@ -460,6 +466,7 @@ bool WiFiManager::begin()
             int idx = (start + n) % CAN_LOG_SIZE;
             JsonObject e = arr.add<JsonObject>();
             e["id"]  = canLog[idx].id;
+            e["bus"] = canLog[idx].bus;
             e["len"] = canLog[idx].len;
             e["ts"]  = canLog[idx].ts;
             char hex[32] = {0};
@@ -561,7 +568,7 @@ bool WiFiManager::begin()
             memcpy(msg.data, txdata, txlen);
             esp_err_t res=twai_transmit(&msg, pdMS_TO_TICKS(10));
             if(res==ESP_OK){
-                wifiLogCAN(id, txdata, txlen);
+                wifiLogCAN(0, id, txdata, txlen);   // web TX goes out the TWAI (bus 0)
                 req->send(200,"application/json","{\"ok\":true}");
             } else {
                 char buf[64]; snprintf(buf,sizeof(buf),"{\"ok\":false,\"error\":\"TWAI 0x%02X\"}",res);
@@ -674,6 +681,7 @@ bool WiFiManager::begin()
     s_otaReady = true;
 
     server->begin();
+    gvret.begin();          // GVRET/SavvyCAN: TCP :23 + UDP announce :17222
     running = true;
     Logger::console("HTTP server started: http://%s", ipAddr.c_str());
     return true;
@@ -681,6 +689,7 @@ bool WiFiManager::begin()
 
 void WiFiManager::end()
 {
+    gvret.stop();
     if (server) { server->end(); delete server; server = nullptr; }
     if (settings.wifiMode == 1)
         WiFi.disconnect(true);
@@ -698,4 +707,5 @@ void   WiFiManager::loop()
     // Service espota only while the pack is at rest (see otaSafeNow); a flash
     // attempt under load simply won't be accepted until current stops.
     if (s_otaReady && otaSafeNow()) ArduinoOTA.handle();
+    gvret.loop();   // service GVRET: announce, accept SavvyCAN, drain frames
 }

@@ -18,5 +18,6 @@ private:
     String ipAddr;
 };
 
-// Called by CANManager::sendFrame() to log frames to the rolling CAN buffer
-void wifiLogCAN(uint32_t id, uint8_t *data, uint8_t len);
+// Called by CANManager RX/TX to log frames to the rolling CAN buffer and feed
+// the GVRET/SavvyCAN stream. `bus` is the CAN bus index the frame belongs to.
+void wifiLogCAN(uint8_t bus, uint32_t id, uint8_t *data, uint8_t len);
