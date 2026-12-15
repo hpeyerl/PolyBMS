@@ -21,10 +21,16 @@
 #include "board_hal.h"
 #include "pool/PackManager.h"
 #include "CanI3Source.h"
+#if defined(HAS_TESLA_SERIAL)
+#include "TeslaSerialSource.h"
+#endif
 #include "SerialConsole.h"
 #include "Logger.h"
 #include "CANManager.h"
 #include "WiFiManager.h"
+#if defined(HAS_DISPLAY)
+#include "display/M5DialDisplay.h"
+#endif
 
 // ---------------------------------------------------------------------------
 // Globals
@@ -35,6 +41,13 @@ EEPROMSettings   settings;
 CANManager       can;
 WiFiManager      wifi;
 CanI3Source      i3src(can);   // BMW i3 CAN acquisition -> fills the bms pool
+#if defined(HAS_TESLA_SERIAL)
+TeslaSerialSource teslasrc(TESLA_UART, TESLA_RX_PIN, TESLA_TX_PIN,
+                           TESLA_BAUD, TESLA_SOURCE_ID); // Tesla CMU UART -> same pool
+#endif
+#if defined(HAS_DISPLAY)
+M5DialDisplay    display;      // on-board LVGL UI (display-bearing boards only)
+#endif
 
 // Status strings populated by PackManager, read by WiFiManager
 extern String bms_status;
@@ -156,6 +169,11 @@ void setup()
     loadSettings();
     applySettings();
 
+    // On-board display frontend (M5 Dial etc.); no-op build on headless boards.
+#if defined(HAS_DISPLAY)
+    if (display.begin()) display.showStartup("Booting...");
+#endif
+
     // WiFi (if enabled at boot)
     if (settings.wifiEnabled) {
         Logger::console("Starting WiFi (%s)...", settings.wifiMode == 1 ? "STA" : "AP");
@@ -176,6 +194,15 @@ void setup()
 
     // Bind the i3 acquisition source to the module pool.
     i3src.begin(bms);
+
+#if defined(HAS_TESLA_SERIAL)
+    // Tesla CMU UART source (enumerates the chain; no-op if nothing wired).
+    teslasrc.begin(bms);
+#endif
+
+#if defined(HAS_DISPLAY)
+    display.markDirty();
+#endif
 
     Logger::console("Boot complete. Press H for menu.");
 }
@@ -215,6 +242,9 @@ void loop()
     if (now - lastBmsRead >= BMS_READ_INTERVAL_MS) {
         lastBmsRead = now;
         i3src.service();      // publish CAN readings into the pool
+#if defined(HAS_TESLA_SERIAL)
+        teslasrc.service();   // publish Tesla CMU readings into the same pool
+#endif
         bms.recomputePack();  // aggregate pack V / SoC / faults / status
 
         if (Logger::isDebug()) {
@@ -283,6 +313,11 @@ void loop()
 
     // --- WiFi housekeeping (AsyncWebServer is event-driven, loop is a no-op) ---
     if (wifi.isRunning()) wifi.loop();
+
+    // --- On-board display frontend (M5 Dial etc.) ---
+#if defined(HAS_DISPLAY)
+    display.tick();
+#endif
 }
 
 // =============================================================================

@@ -70,6 +70,16 @@ static const CanBusDef kBuses[] = {
 };
 static const uint8_t kDefaultVehicleBus = 0;
 
+#elif defined(BOARD_M5DIAL)
+// M5Stack Dial (StampS3): single native TWAI bus on Grove Port B.
+// CAN TX=GPIO2, RX=GPIO1 (per robertwa1974/M5Dial-BMS). The GC9A01 display and
+// rotary encoder are handled by M5DialDisplay; a Tesla CMU UART (BQ76PL536A)
+// would live on Grove Port A (GPIO13/15) via a serial ModuleSource.
+static const CanBusDef kBuses[] = {
+    { CAN_TWAI, 2, 1, -1, -1, -1, -1, -1, 0, CAN_BAUD_RATE, DEFAULT_CSC_VARIANT },
+};
+static const uint8_t kDefaultVehicleBus = 0;
+
 #else
 # error "No board CAN config selected. Define a -DBOARD_* flag (see board_config.h)."
 #endif
