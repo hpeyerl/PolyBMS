@@ -5,6 +5,11 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 
 ## Features
 
+- **More than 8 BMW i3 slaves per pack.** The i3 CSC protocol caps CSC IDs at 8
+  per CAN bus; PolyBMS merges multiple buses into one pool, so a pack can run
+  more than 8 i3 modules. The reference EVJ55 pack is **10 i3 modules split
+  across two CAN buses** (see the Pack screenshot) - impossible on a
+  single-bus i3 BMS.
 - **Mixed-slave packs.** One pack can combine different cell-monitor types at
   once - BMW i3 CSC, BMW Mini-E CSC (both CAN), and Tesla BQ76PL536A CMU
   (UART daisy-chain) - all feeding a single source-agnostic module pool.
@@ -46,15 +51,17 @@ New boards: add a `-DBOARD_<name>` flag and a `kBuses[]` block in
 
 ### Web dashboard
 
-Settings - pack topology, thresholds, per-bus CSC variant, vehicle bus:
-
-![Settings page](docs/images/web-settings.png)
-
-Pack (per-module cells / voltage / SoC / delta) and CAN monitor are pending a
-re-grab from the current build:
+Pack - per-module cells, pack voltage, SoC, cell delta, temperatures:
 
 ![Pack page](docs/images/web-pack.png)
+
+CAN monitor - live frame table and raw frame TX:
+
 ![CAN monitor](docs/images/web-can.png)
+
+Settings - pack topology, thresholds, connectivity, per-bus CSC variant:
+
+![Settings page](docs/images/web-settings.png)
 
 ### M5 Dial
 

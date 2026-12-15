@@ -188,6 +188,15 @@ button.red{background:#b91c1c}.button.red:hover{background:#dc2626}
     </div>
   </div>
   <div class="sf">
+    <h4>WiFi</h4>
+    <div class="sgrid">
+      <div class="sfield"><label>Mode</label><select id="wifiMode"><option value="0">AP (hotspot)</option><option value="1">STA (join network)</option></select></div>
+      <div class="sfield"><label>SSID</label><input id="wifiSSID" maxlength="31"></div>
+      <div class="sfield"><label>Password (blank = keep current)</label><input id="wifiPass" type="password" maxlength="31" autocomplete="new-password"></div>
+    </div>
+    <div style="font-size:.7rem;color:var(--sub);margin-top:.3rem">Applies after Reboot. If STA can't join in 10s it falls back to AP.</div>
+  </div>
+  <div class="sf">
     <h4>Interfaces</h4>
     <div id="busrows" class="sgrid"></div>
     <div class="sfield" style="margin-top:.5rem"><label>Vehicle bus (SimpBMS/charger TX)</label><select id="vehicleBus"></select></div>
@@ -284,9 +293,11 @@ async function sendCAN(){
 
 async function fetchSettings(){
   const r=await fetch('/api/settings'); const d=await r.json();
-  ['numSeries','numParallel','socLo','socHi','ovSetpoint','uvSetpoint','otSetpoint','utSetpoint','batteryID','logLevel','canInhibitEnabled'].forEach(k=>{
+  ['numSeries','numParallel','socLo','socHi','ovSetpoint','uvSetpoint','otSetpoint','utSetpoint','batteryID','logLevel','canInhibitEnabled','wifiMode','wifiSSID'].forEach(k=>{
     const el=document.getElementById(k); if(el) el.value=d[k]!==undefined?d[k]:'';
   });
+  // Password is never sent back; leave the field blank (blank on save = keep).
+  const wp=document.getElementById('wifiPass'); if(wp) wp.value='';
   const chg=document.getElementById('chargerHeartbeatID');
   if(chg) chg.value='0x'+((d.chargerHeartbeatID||0x305).toString(16).toUpperCase());
   // Per-bus CSC variant + vehicle bus (built from the live bus count)
@@ -318,7 +329,11 @@ async function saveSettings(){
     chargerHeartbeatID: parseInt(document.getElementById('chargerHeartbeatID').value,16),
     vehicleBus: parseInt(document.getElementById('vehicleBus').value),
     busVariant: [...document.querySelectorAll('.busvar')].sort((a,b)=>a.dataset.bus-b.dataset.bus).map(s=>parseInt(s.value)),
+    wifiMode:   parseInt(document.getElementById('wifiMode').value),
+    wifiSSID:   document.getElementById('wifiSSID').value,
   };
+  // Only send a password if one was typed, so a blank field keeps the stored one.
+  const wp=document.getElementById('wifiPass').value; if(wp) body.wifiPass=wp;
   const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
   document.getElementById('saveresult').textContent=d.ok?'Saved OK':('Error: '+d.error);
@@ -470,6 +485,8 @@ bool WiFiManager::begin()
         doc["batteryID"]          = (int)settings.batteryID;
         doc["logLevel"]           = (int)settings.logLevel;
         doc["wifiEnabled"]        = (bool)settings.wifiEnabled;
+        doc["wifiMode"]           = (int)settings.wifiMode;   // 0=AP 1=STA
+        doc["wifiSSID"]           = settings.wifiSSID;        // password never returned
         doc["canInhibitEnabled"]  = (bool)settings.canInhibitEnabled;
         doc["chargerHeartbeatID"] = (int)settings.chargerHeartbeatID;
         doc["vehicleBus"]         = (int)settings.vehicleBus;
@@ -510,6 +527,11 @@ bool WiFiManager::begin()
             if(!j["canInhibitEnabled"].isNull()){ settings.canInhibitEnabled=(j["canInhibitEnabled"].as<int>()!=0)?1:0; changed=true; }
             if(!j["chargerHeartbeatID"].isNull()){ int v=j["chargerHeartbeatID"]; if(v>0&&v<=0x7FF){settings.chargerHeartbeatID=(uint32_t)v;changed=true;} }
             if(!j["vehicleBus"].isNull()){ int v=j["vehicleBus"]; if(v>=0&&v<kNumBuses){settings.vehicleBus=(uint8_t)v;changed=true;} }
+            // WiFi: mode + SSID always applied; password only when non-empty so a
+            // blank field keeps the stored one. Takes effect on next reboot.
+            if(!j["wifiMode"].isNull()){ int v=j["wifiMode"]; if(v==0||v==1){ settings.wifiMode=(uint8_t)v; changed=true; } }
+            if(!j["wifiSSID"].isNull()){ const char* s=j["wifiSSID"]; if(s){ strncpy(settings.wifiSSID,s,sizeof(settings.wifiSSID)-1); settings.wifiSSID[sizeof(settings.wifiSSID)-1]=0; changed=true; } }
+            if(!j["wifiPass"].isNull()){ const char* s=j["wifiPass"]; if(s&&s[0]){ strncpy(settings.wifiPass,s,sizeof(settings.wifiPass)-1); settings.wifiPass[sizeof(settings.wifiPass)-1]=0; changed=true; } }
             JsonArray bv=j["busVariant"].as<JsonArray>();
             if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=CSC_VARIANT_MINIE&&vv<=CSC_VARIANT_NONE){ settings.busVariant[b]=(uint8_t)vv; changed=true; } } b++; } }
             if(changed){ settingsSave(settings); }
