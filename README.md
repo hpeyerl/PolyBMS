@@ -44,12 +44,24 @@ New boards: add a `-DBOARD_<name>` flag and a `kBuses[]` block in
 
 ## Screenshots
 
-M5 Dial UI - pack summary, per-module cells, settings/status. _(placeholders;
-drop PNGs in `docs/images/`.)_
+### Web dashboard
 
-![Pack summary page](docs/images/dial-pack.png)
-![Per-module cell detail](docs/images/dial-module.png)
-![Settings / status page](docs/images/dial-settings.png)
+Settings - pack topology, thresholds, per-bus CSC variant, vehicle bus:
+
+![Settings page](docs/images/web-settings.png)
+
+Pack (per-module cells / voltage / SoC / delta) and CAN monitor are pending a
+re-grab from the current build:
+
+![Pack page](docs/images/web-pack.png)
+![CAN monitor](docs/images/web-can.png)
+
+### M5 Dial
+
+LVGL UI - pack summary, per-module cells, settings. _(pending; flash the
+`m5dial` build.)_
+
+![Dial pack summary](docs/images/dial-pack.png)
 
 ## Build
 
