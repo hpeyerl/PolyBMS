@@ -29,6 +29,19 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 | BMW Mini-E CSC | CAN | 12 | `CanI3Source` (`CSC_VARIANT_MINIE`) |
 | Tesla BQ76PL536A | UART | 6 | `TeslaSerialSource` |
 
+## Supported hardware
+
+| Board | env | MCU | CAN buses | Display | Notes |
+|---|---|---|---|---|---|
+| LilyGo T-CAN485  | `t_can485`  | ESP32      | 1 (TWAI)                | - | headless; SN65HVD231, RS-485, SD |
+| LilyGo T-2CAN    | `t_2can`    | ESP32-S3   | 2 (TWAI + MCP2515)      | - | headless; SPI CAN crystal 16 MHz |
+| LilyGo T-2CAN-FD | `t_2can_fd` | ESP32-S3   | 2 (TWAI + MCP2518FD)    | - | headless; SPI CAN crystal 40 MHz |
+| M5Stack Dial     | `m5dial`    | ESP32-S3   | 1 (TWAI, Grove B)       | GC9A01 round LCD + encoder | self-contained; Tesla CMU UART on Grove A |
+
+Each `*_ota` env is the same board flashed over WiFi (ArduinoOTA) instead of USB.
+New boards: add a `-DBOARD_<name>` flag and a `kBuses[]` block in
+`src/board_config.h`.
+
 ## Screenshots
 
 M5 Dial UI - pack summary, per-module cells, settings/status. _(placeholders;
@@ -42,6 +55,7 @@ drop PNGs in `docs/images/`.)_
 
 ```bash
 pio run -e t_can485     # LilyGo T-CAN485  (classic ESP32, 1 CAN bus, headless)
+pio run -e t_2can       # LilyGo T-2CAN    (ESP32-S3, TWAI + MCP2515, headless)
 pio run -e t_2can_fd    # LilyGo T-2CAN-FD (ESP32-S3, TWAI + MCP2518FD, headless)
 pio run -e m5dial       # M5Stack Dial     (ESP32-S3, LVGL UI + encoder)
 ```
