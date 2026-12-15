@@ -9,6 +9,8 @@
 #include "Logger.h"
 #include "WiFiManager.h"
 #include "CRC8.h"
+#include "VWProtocol.h"
+#include "PacificaProtocol.h"
 
 extern PackManager bms;
 extern EEPROMSettings   settings;
@@ -21,6 +23,20 @@ CANManager::CANManager()
 {
     memset(i3data, 0, sizeof(i3data));
     memset(i3acc,  0, sizeof(i3acc));
+    memset(vwData, 0, sizeof(vwData));
+    memset(vwAcc,  0, sizeof(vwAcc));
+    memset(pacData, 0, sizeof(pacData));
+    memset(pacAcc,  0, sizeof(pacAcc));
+    memset(vwLastPoll, 0, sizeof(vwLastPoll));
+    // Temps start at the "absent" sentinel (NOT 0, which reads as a real 0 C and
+    // would skew the pack average before any temp frame arrives). The sources
+    // publish only sensors above the pack's -70 C ignore threshold.
+    for (int b = 0; b < MAX_CAN_BUSES; b++) {
+        for (int m = 0; m <= VW_MAX_MODS; m++)
+            for (int t = 0; t < VW_TEMPS_PER_MOD; t++) vwData[b][m].temp[t] = VW_TEMP_INVALID;
+        for (int m = 0; m <= PAC_MAX_MODS; m++)
+            for (int t = 0; t < PAC_TEMPS_PER_MOD; t++) pacData[b][m].temp[t] = PAC_TEMP_INVALID;
+    }
     memset(i3BalTargetMv, 0, sizeof(i3BalTargetMv));
     memset(i3BalEnByte,   0, sizeof(i3BalEnByte));
     memset(unassignedDMC, 0, sizeof(unassignedDMC));
@@ -357,6 +373,111 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
         return;
     }
 
+    // ==========================================================================
+    // VW CMU (MEB / MQB) - CSC_VARIANT_VW. Decoders in VWProtocol.h (pure, ported
+    // from Tom de Bree's VWBMSV2). Cells STANDARD 0x1B0-0x1EE; temps/balstat are
+    // EXTENDED. Active balancing is NOT wired (see bms_config.h) - read-only here.
+    // ==========================================================================
+    if (v == CSC_VARIANT_VW) {
+        int module, sub;
+        if (!msg.extended && vwCellIdToModule(id, module, sub)) {
+            if (module < 1 || module > VW_MAX_MODS) return;
+            if (!vwCellFrameValid(sub, msg.data, dlc)) return;
+            uint16_t mv[4];
+            int n = vwDecodeCells(sub, msg.data, mv);
+            VwCellAcc &acc = vwAcc[bus][module];
+            if (sub == 3) acc.cellMv[12] = mv[0];
+            else for (int c = 0; c < n; c++) acc.cellMv[sub * 4 + c] = mv[c];
+            acc.framesRx |= (1 << sub);
+            acc.subSeen  |= (1 << sub);
+            // Presence: cells 1-8 (sub 0 and 1) both arrived -> publish the module.
+            if (vwPresenceComplete(acc.framesRx)) {
+                int nc = vwCellsFromSubFrames(acc.subSeen);
+                VwSlaveData &d = vwData[bus][module];
+                d.numCells = (uint8_t)nc;
+                for (int c = 0; c < nc && c < VW_CELLS_PER_MOD; c++)
+                    d.cellV[c] = acc.cellMv[c] * 0.001f;
+                d.fresh      = true;
+                d.lastSeenMs = millis();
+                acc.framesRx = 0;   // begin a fresh presence window
+            }
+            return;
+        }
+        if (msg.extended && id >= VW_TEMP1_ID_MIN && id <= VW_TEMP1_ID_MAX) {
+            int m = vwTemp1Module(id);
+            if (m < 1 || m > VW_MAX_MODS) return;
+            VwTempResult r;
+            if (vwDecodeTemp1(msg.data, dlc, r)) {
+                VwSlaveData &d = vwData[bus][m];
+                for (int t = 0; t < VW_TEMPS_PER_MOD; t++)
+                    if (r.state[t] != VW_T_UNCHANGED) d.temp[t] = r.t[t];
+                if (r.hasBalstat) d.balMask = (uint16_t)r.balstat;
+                d.lastSeenMs = millis();
+            }
+            return;
+        }
+        if (msg.extended && id >= VW_TEMP2_ID_MIN && id <= VW_TEMP2_ID_MAX) {
+            int m = vwTemp2Module(id);
+            if (m < 1 || m > VW_MAX_MODS) return;
+            VwTempResult r;
+            if (vwDecodeTemp2(msg.data, dlc, r)) {
+                vwData[bus][m].temp[0]    = r.t[0];
+                vwData[bus][m].lastSeenMs = millis();
+            }
+            return;
+        }
+        if (msg.extended && id >= VW_BALSTAT_ID_MIN && id <= VW_BALSTAT_ID_MAX) {
+            int m = vwBalstatModule(id);
+            if (m < 1 || m > VW_MAX_MODS) return;
+            uint32_t bs;
+            if (vwDecodeBalstat(msg.data, dlc, bs)) vwData[bus][m].balMask = (uint16_t)bs;
+            return;
+        }
+        // not a VW slave frame: fall through to the external-device / log path
+    }
+
+    // ==========================================================================
+    // Chrysler Pacifica PHEV BPCM - CSC_VARIANT_PACIFICA (RX-only, all STANDARD
+    // IDs). Decoders in PacificaProtocol.h. Coolant (0x307) and status (0x150)
+    // have no pool fields; they fall through to the CAN log (GVRET-snoopable).
+    // ==========================================================================
+    if (v == CSC_VARIANT_PACIFICA && !msg.extended) {
+        int module, sub;
+        if (pacCellIdToModule(id, module, sub)) {
+            if (module < 1 || module > PAC_MAX_MODS) return;
+            uint16_t mv[4];
+            if (pacDecodeCells(msg.data, dlc, mv) == 4) {
+                PacCellAcc &acc = pacAcc[bus][module];
+                for (int c = 0; c < 4; c++) acc.cellMv[sub * 4 + c] = mv[c];
+                acc.framesRx |= (1 << sub);
+                if (acc.framesRx == 0x0F) {   // all four sub-frames = 16 cells
+                    PacSlaveData &d = pacData[bus][module];
+                    for (int c = 0; c < PAC_CELLS_PER_MOD; c++)
+                        d.cellV[c] = acc.cellMv[c] * 0.001f;
+                    d.fresh      = true;
+                    d.lastSeenMs = millis();
+                    acc.framesRx = 0;
+                }
+            }
+            return;
+        }
+        int firstMod = pacTempIdFirstModule(id);
+        if (firstMod) {
+            float t[6];
+            if (pacDecodeTemps(msg.data, dlc, t)) {
+                for (int i = 0; i < 3; i++) {
+                    int m = firstMod + i;
+                    if (m < 1 || m > PAC_MAX_MODS) continue;
+                    pacData[bus][m].temp[0]    = t[2 * i];
+                    pacData[bus][m].temp[1]    = t[2 * i + 1];
+                    pacData[bus][m].lastSeenMs = millis();
+                }
+            }
+            return;
+        }
+        // 0x307 / 0x150 (and anything else): fall through to the log path below.
+    }
+
     // Any frame outside the CSC range means an external device (inverter/charger)
     // is present that will ACK our Victron summary frames.
     if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
@@ -382,6 +503,24 @@ bool CANManager::getI3SlaveData(int bus, int addr, I3SlaveData &out)
     if (addr < 1 || addr >= I3_MAX_MODS)  return false;
     out = i3data[bus][addr];
     i3data[bus][addr].fresh = false;
+    return out.lastSeenMs > 0;
+}
+
+bool CANManager::getVwSlaveData(int bus, int addr, VwSlaveData &out)
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
+    if (addr < 1 || addr > VW_MAX_MODS)  return false;
+    out = vwData[bus][addr];
+    vwData[bus][addr].fresh = false;
+    return out.lastSeenMs > 0;
+}
+
+bool CANManager::getPacSlaveData(int bus, int addr, PacSlaveData &out)
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
+    if (addr < 1 || addr > PAC_MAX_MODS) return false;
+    out = pacData[bus][addr];
+    pacData[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
 }
 
@@ -598,6 +737,36 @@ uint16_t CANManager::getI3BalMask(int bus, int addr) const
 {
     if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return 0;
     return i3data[bus][addr].balMask;
+}
+
+// =============================================================================
+// VW CMU poll (CSC_VARIANT_VW): two broadcast frames on 0x0BA 1 ms apart. The
+// main-loop sequencer throttles the call to VW_POLL_INTERVAL_MS. Standard-ID.
+// (VWProtocol.h VW_POLL_FRAME_1/2, ported from Tom de Bree's VWBMSV2.)
+// =============================================================================
+void CANManager::sendVWPoll(int bus)
+{
+    if (!running) return;
+    sendFrame(bus, VW_POLL_ID, VW_POLL_FRAME_1, 8);
+    delay(1);
+    sendFrame(bus, VW_POLL_ID, VW_POLL_FRAME_2, 8);
+    vwLastPoll[bus] = millis();
+}
+
+// Pacifica BPCM wake: one 12 V pulse via the external high-side switch on
+// PIN_PAC_WAKE. No-op (log only) when PIN_PAC_WAKE < 0 - the board has no wake
+// GPIO wired and the BPCM must be woken by other means.
+void CANManager::pacificaWake()
+{
+#if (PIN_PAC_WAKE >= 0)
+    pinMode(PIN_PAC_WAKE, OUTPUT);
+    digitalWrite(PIN_PAC_WAKE, PAC_WAKE_ACTIVE);
+    delay(PAC_WAKE_PULSE_MS);
+    digitalWrite(PIN_PAC_WAKE, !PAC_WAKE_ACTIVE);
+    Logger::info("Pacifica: BPCM wake pulse on GPIO%d (%dms)", PIN_PAC_WAKE, PAC_WAKE_PULSE_MS);
+#else
+    Logger::info("Pacifica: no wake GPIO (PIN_PAC_WAKE unset); wake the BPCM externally");
+#endif
 }
 
 void CANManager::sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t len, bool extended)

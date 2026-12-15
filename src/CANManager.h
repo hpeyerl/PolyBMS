@@ -44,6 +44,26 @@ struct I3SlaveData {
                             // from bit 7 of each cell-voltage frame's high byte
 };
 
+// VW CMU staging data - populated by CAN RX task, read by CanVwSource.
+// Index 0 unused; 1..VW_MAX_MODS = module number.
+struct VwSlaveData {
+    float    cellV[VW_CELLS_PER_MOD];   // cell voltages in volts (0.0 = not received)
+    float    temp[VW_TEMPS_PER_MOD];    // temperatures in degC (VW_TEMP_INVALID = absent)
+    uint8_t  numCells;      // detected cell count (8/12/13) from highest sub-frame seen
+    uint16_t balMask;       // per-cell bleed flags from MEB balance-status frame (display)
+    bool     fresh;         // new data since last read by CanVwSource
+    uint32_t lastSeenMs;    // millis() of last received cell frame
+};
+
+// Chrysler Pacifica BPCM staging data - populated by CAN RX task, read by
+// CanPacificaSource. Index 0 unused; 1..PAC_MAX_MODS = module number.
+struct PacSlaveData {
+    float    cellV[PAC_CELLS_PER_MOD];  // cell voltages in volts
+    float    temp[PAC_TEMPS_PER_MOD];   // temperatures in degC (PAC_TEMP_INVALID = absent)
+    bool     fresh;
+    uint32_t lastSeenMs;
+};
+
 class CANManager {
 public:
     CANManager();
@@ -81,6 +101,14 @@ public:
     // Sends confirmed SME format: C7 10 00 50 20 00 [counter] [CRC] on 0x080-0x087
     void sendBMWI3Command(int bus);
 
+    // TX - VW CMU broadcast poll (CSC_VARIANT_VW): two standard 0x0BA frames 1 ms
+    // apart, every VW_POLL_INTERVAL_MS. Call from the main-loop per-bus sequencer.
+    void sendVWPoll(int bus);
+
+    // Pacifica BPCM wake: pulse the external 12 V high-side switch on PIN_PAC_WAKE
+    // so the BPCM starts broadcasting. No-op if PIN_PAC_WAKE < 0 (not wired).
+    void pacificaWake();
+
     // TX - generic frame on a specific bus
     void sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t len, bool extended = false);
 
@@ -97,6 +125,12 @@ public:
 
     // BMW i3 / Mini-E slave data (called by CanI3Source each BMS cycle)
     bool getI3SlaveData(int bus, int addr, I3SlaveData &out);
+
+    // VW CMU slave data (called by CanVwSource each BMS cycle)
+    bool getVwSlaveData(int bus, int addr, VwSlaveData &out);
+
+    // Pacifica BPCM slave data (called by CanPacificaSource each BMS cycle)
+    bool getPacSlaveData(int bus, int addr, PacSlaveData &out);
 
     // Unassigned CSC detection (set by RX task when 0x4A0 seen without known ID)
     bool  hasUnassignedCSC() const;
@@ -133,6 +167,22 @@ private:
         float    cells[12];
         uint8_t  framesRx;   // bitmask: bits 0/1/2 = sub-frames 0/1/2 received
     } i3acc[MAX_CAN_BUSES][I3_MAX_MODS];
+
+    // VW CMU staging + sub-frame accumulator, indexed [bus][module 1..VW_MAX_MODS].
+    VwSlaveData  vwData[MAX_CAN_BUSES][VW_MAX_MODS + 1];
+    struct VwCellAcc {
+        uint16_t cellMv[VW_CELLS_PER_MOD];  // mV as decoded, before publish
+        uint8_t  framesRx;   // bits 0..3 = sub-frames seen this presence window
+        uint8_t  subSeen;    // sticky: highest sub-frame ever seen -> cell count
+    } vwAcc[MAX_CAN_BUSES][VW_MAX_MODS + 1];
+    uint32_t vwLastPoll[MAX_CAN_BUSES];   // millis() of last 0x0BA poll per bus
+
+    // Pacifica BPCM staging + sub-frame accumulator, indexed [bus][module 1..PAC_MAX_MODS].
+    PacSlaveData pacData[MAX_CAN_BUSES][PAC_MAX_MODS + 1];
+    struct PacCellAcc {
+        uint16_t cellMv[PAC_CELLS_PER_MOD];
+        uint8_t  framesRx;   // bits 0..3 = the four cell sub-frames
+    } pacAcc[MAX_CAN_BUSES][PAC_MAX_MODS + 1];
 
     // Manual BMWI3 balance test: per-module bleed target in mV (0 = off) and the
     // command byte[4] enable encoding to use for that slot. The periodic command

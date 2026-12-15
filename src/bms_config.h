@@ -98,6 +98,11 @@
 #define CSC_VARIANT_MINIE       1   // Mini-E CSC  (0x080 cmd / 0x0A0-0x15F cells / 0x170-0x17F temps)
 #define CSC_VARIANT_BMWI3       2   // BMW i3 CSC  (0x080 cmd / 0x100-0x17F; real, confirmed vs SME)
 #define CSC_VARIANT_NONE        3   // vehicle-only bus: no CSCs, skip all CSC frame decode
+// VW and Pacifica appended AFTER NONE so existing boards' stored busVariant[]
+// (NONE=3) keeps its meaning across an OTA - do NOT renumber 1-3.
+#define CSC_VARIANT_VW          4   // VW CMU (MEB/MQB): 0x0BA poll, 0x1B0-0x1EE cells, ext-ID temps/balstat
+#define CSC_VARIANT_PACIFICA    5   // Chrysler Pacifica PHEV BPCM: RX-only, 12V wake pulse
+#define CSC_VARIANT_MAX         CSC_VARIANT_PACIFICA   // highest valid value (UI/console range checks)
 // Factory-reset default for every bus is NONE (fail-safe): a fresh flash does no
 // CSC polling on ANY bus - vehicle bus included - until a human sets the per-bus
 // variant via serial/wifi (busVariant[]). Boards route their seed through this
@@ -137,6 +142,78 @@
 #define MINIE_TEMP_MAX          0x17F
 #define MINIE_CMD_BASE          0x080   // TX command base (both variants)
 #define MINIE_CELLS_PER_MOD     12      // 12 cells per module, 3 per sub-frame
+
+// ---------------------------------------------------------------------------
+// VW CMU (MEB / MQB e-Golf, GTE) CAN protocol  (CSC_VARIANT_VW)
+// Decoders live in VWProtocol.h (pure functions). Ported from Tom de Bree's
+// VWBMSV2 (Simp ECO Engineering, MIT (c)2019; https://github.com/Tom-evnut/VW-bms
+// commit 4a6a5b9) via robertwa1974/M5Dial-BMS. Bus 500 kbit/s (= TWAI default).
+//
+// Poll:   two STANDARD frames on 0x0BA 1 ms apart (00.. and 45 01 28 00 00 00 00 30).
+// Cells:  STANDARD 0x1B0-0x1EE. The ID encodes module AND sub-frame:
+//           modules 1-9  : 0x1B0 + 4*(m-1)  + sub, sub 0..3 -> up to 13 cells
+//           modules 10-16: 0x1D4 + 4*(m-10) + sub, sub 0..2 -> up to 12 cells
+//         4 cells/sub-frame, 12-bit nibble-packed, mV = raw + 1000.
+// Temps:  EXTENDED - type 1 0x1A555401-3F, type 2 (MEB) 0x1A5555F0-FE.
+// Balstat:EXTENDED (MEB) 0x16A95471-7F (per-cell bleed flags, read-only here).
+// NOTE: polybms wires decode + poll + temps + balstat readback. VW *active*
+//       balancing (balance-command TX + duty-cycle state machine) is NOT wired
+//       yet - polybms has no auto-balancer; the builders stay in VWProtocol.h.
+// Unconfirmed on the bench here; see README.
+// ---------------------------------------------------------------------------
+#define VW_POLL_ID              0x0BA   // TX: broadcast poll (standard ID)
+#define VW_CELL_ID_MIN          0x1B0   // RX: first cell frame (module 1, sub 0)
+#define VW_CELL_ID_MAX          0x1EE   // RX: last cell frame (module 16, sub 2)
+#define VW_TEMP1_ID_MIN         0x1A555401UL  // RX ext: type 1 temperatures
+#define VW_TEMP1_ID_MAX         0x1A55543FUL
+#define VW_TEMP2_ID_MIN         0x1A5555F0UL  // RX ext: type 2 (MEB) temperatures
+#define VW_TEMP2_ID_MAX         0x1A5555FEUL
+#define VW_BALSTAT_ID_MIN       0x16A95471UL  // RX ext: MEB balance status
+#define VW_BALSTAT_ID_MAX       0x16A9547FUL
+#define VW_MAX_MODS             16      // modules addressable by the cell-ID table
+#define VW_MAX_BAL_MODS         12      // modules with a balance-command ID pair
+#define VW_STD_MODS             9       // modules 1-9 have sub-frame 3 (cell 13)
+#define VW_CELLS_PER_MOD        13      // max cells per module (modules 1-9)
+#define VW_TEMPS_PER_MOD        3       // type 1 carries T0..T2
+#define VW_POLL_INTERVAL_MS     500     // reference main-loop period (VWBMSV2.ino:758)
+#define VW_BAL_TICK_MS          500     // balance state-machine tick (same loop)
+#define VW_TIMEOUT_MS           3000    // module offline after this long without cell frames
+#define VW_TEMP_INVALID         -100.0f // sensor absent (below IgnoreTempThresh default -70)
+// Balancing vs. protection (deviation from the reference - see VWProtocol.h).
+// Used only by the balance helpers in VWProtocol.h (not yet wired into TX).
+#define VW_SETTLE_MS            1000    // after a stop, readings count as un-bled after this
+#define VW_SNAP_MAX_AGE_MS      3000    // un-bled snapshot trusted for OV checks for this long
+#define VW_BLEED_OV_MARGIN      0.05f   // V: bleeding cells read low by up to this (bench-check)
+
+// ---------------------------------------------------------------------------
+// Chrysler Pacifica PHEV BPCM  (CSC_VARIANT_PACIFICA)
+// Decoders in PacificaProtocol.h. The BPCM is the pack's own BMS: once woken by
+// a 12 V pulse on its wake pin it broadcasts on its own and balances internally
+// (no balance commands). Frame map from Slyd's bench DBC (diyelectriccar.com
+// thread 211649, 2023 pack) - UNCONFIRMED on other pack years.
+//   0x487 + 4*(m-1) + sub   cells, module m 1..6, sub 0..3, 4 cells each (BE, mV)
+//   0x4A0 / 0x4A1           temps, 2 per module (modules 1-3 / 4-6), byte - 40
+//   0x307                   coolant outlet (byte 0) / inlet (byte 1), byte - 40
+//   0x150                   HVIL status bits + 11-bit field (pack V or SOC?)
+// Wake: PIN_PAC_WAKE drives an EXTERNAL high-side switch that pulses 12 V onto
+// BPCM connector pin 9.
+// ---------------------------------------------------------------------------
+#define PAC_MAX_MODS            6
+#define PAC_CELLS_PER_MOD       16
+#define PAC_TEMPS_PER_MOD       2
+#define PAC_CELL_ID_MIN         0x487
+#define PAC_CELL_ID_MAX         0x49E
+#define PAC_TEMP_ID_A           0x4A0   // modules 1-3
+#define PAC_TEMP_ID_B           0x4A1   // modules 4-6
+#define PAC_COOLANT_ID          0x307
+#define PAC_STATUS_ID           0x150
+#define PAC_TIMEOUT_MS          3000    // module offline after this long without cell frames
+#define PAC_TEMP_INVALID        -100.0f // sensor not yet reported
+#ifndef PIN_PAC_WAKE
+  #define PIN_PAC_WAKE          -1      // -1 = no wake GPIO wired (board override in build flags)
+#endif
+#define PAC_WAKE_ACTIVE         HIGH    // level that turns the external switch on
+#define PAC_WAKE_PULSE_MS       200     // one pulse wakes (per Slyd) - length unconfirmed
 
 // ---------------------------------------------------------------------------
 // NVS / settings version.  Bump whenever EEPROMSettings layout changes.

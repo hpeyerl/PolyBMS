@@ -21,6 +21,8 @@
 #include "board_hal.h"
 #include "pool/PackManager.h"
 #include "CanI3Source.h"
+#include "CanVwSource.h"
+#include "CanPacificaSource.h"
 #if defined(HAS_TESLA_SERIAL)
 #include "TeslaSerialSource.h"
 #endif
@@ -40,7 +42,9 @@ SerialConsole    console;
 EEPROMSettings   settings;
 CANManager       can;
 WiFiManager      wifi;
-CanI3Source      i3src(can);   // BMW i3 CAN acquisition -> fills the bms pool
+CanI3Source      i3src(can);   // BMW i3 / Mini-E CAN acquisition -> fills the bms pool
+CanVwSource      vwsrc(can);   // VW CMU (MEB/MQB) CAN acquisition -> same pool
+CanPacificaSource pacsrc(can); // Chrysler Pacifica BPCM CAN acquisition -> same pool
 #if defined(HAS_TESLA_SERIAL)
 TeslaSerialSource teslasrc(TESLA_UART, TESLA_RX_PIN, TESLA_TX_PIN,
                            TESLA_BAUD, TESLA_SOURCE_ID); // Tesla CMU UART -> same pool
@@ -192,8 +196,16 @@ void setup()
         Logger::console("CAN FAILED - check board_config kBuses[] and board power");
     }
 
-    // Bind the i3 acquisition source to the module pool.
+    // Bind the CAN acquisition sources to the module pool. Each services only
+    // the buses whose variant matches, so they coexist on a multi-bus board.
     i3src.begin(bms);
+    vwsrc.begin(bms);
+    pacsrc.begin(bms);
+
+    // Pacifica BPCM wake: if any bus is set to Pacifica, pulse the external 12 V
+    // switch once so the pack's own BMS starts broadcasting (no-op if no wake GPIO).
+    for (int b = 0; b < kNumBuses; b++)
+        if (settings.busVariant[b] == CSC_VARIANT_PACIFICA) { can.pacificaWake(); break; }
 
 #if defined(HAS_TESLA_SERIAL)
     // Tesla CMU UART source (enumerates the chain; no-op if nothing wired).
@@ -241,7 +253,9 @@ void loop()
     // --- Acquire from sources, then aggregate the pool ---
     if (now - lastBmsRead >= BMS_READ_INTERVAL_MS) {
         lastBmsRead = now;
-        i3src.service();      // publish CAN readings into the pool
+        i3src.service();      // publish BMW i3 / Mini-E CAN readings into the pool
+        vwsrc.service();      // publish VW CMU readings (VW buses only)
+        pacsrc.service();     // publish Pacifica BPCM readings (Pacifica buses only)
 #if defined(HAS_TESLA_SERIAL)
         teslasrc.service();   // publish Tesla CMU readings into the same pool
 #endif
@@ -265,6 +279,7 @@ void loop()
         static bool     bmwReadyToTx[MAX_CAN_BUSES] = {false};
         static uint32_t lastBMWCmd[MAX_CAN_BUSES]   = {0};
         static uint32_t lastWake[MAX_CAN_BUSES]     = {0};
+        static uint32_t lastVWPoll[MAX_CAN_BUSES]   = {0};
         for (int b = 0; b < kNumBuses; b++) {
             uint8_t v = settings.busVariant[b];
             if (v == CSC_VARIANT_MINIE) {
@@ -294,7 +309,14 @@ void loop()
                     lastBMWCmd[b] = now;
                     can.sendBMWI3Command(b);
                 }
+            } else if (v == CSC_VARIANT_VW) {
+                // VW CMU: broadcast the two-frame 0x0BA poll every VW_POLL_INTERVAL_MS.
+                if (now - lastVWPoll[b] >= VW_POLL_INTERVAL_MS) {
+                    lastVWPoll[b] = now;
+                    can.sendVWPoll(b);
+                }
             }
+            // CSC_VARIANT_PACIFICA: RX-only, no periodic TX (woken once at boot).
         }
     }
 
@@ -376,7 +398,7 @@ static void sanitizeSettings()
     settings.canInhibitEnabled = settings.canInhibitEnabled ? 1 : 0;
     settings.IgnoreTemp       = settings.IgnoreTemp       ? 1 : 0;
     for (int b = 0; b < MAX_CAN_BUSES; b++)
-        if (settings.busVariant[b] < CSC_VARIANT_MINIE || settings.busVariant[b] > CSC_VARIANT_NONE)
+        if (settings.busVariant[b] < CSC_VARIANT_MINIE || settings.busVariant[b] > CSC_VARIANT_MAX)
             settings.busVariant[b] = DEFAULT_CSC_VARIANT;   // clamps the retired value 0 too
     if (settings.vehicleBus >= MAX_CAN_BUSES) settings.vehicleBus = 0;
 
