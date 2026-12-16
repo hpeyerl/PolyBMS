@@ -1,5 +1,7 @@
 # PolyBMS
 
+> <sub>**A note on authorship.** Large parts of PolyBMS were drafted with Claude (Anthropic) under close human direction, and are being reviewed and bench-tested by a developer with a background in embedded/EV firmware. That review is ongoing - not everything has been gone over yet, and it is not a formal audit or a safety certification. This is a battery-management system: read the code, understand it, and validate it on the bench before connecting it to a pack you care about.</sub>
+
 A modular battery management system for second-life EV/ESS packs - **many slave
 protocols, many CAN/serial interfaces, many displays**, on a shared core.
 
