@@ -11,8 +11,9 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
   across two CAN buses** (see the Pack screenshot) - impossible on a
   single-bus i3 BMS.
 - **Mixed-slave packs.** One pack can combine different cell-monitor types at
-  once - BMW i3 CSC, BMW Mini-E CSC (both CAN), and Tesla BQ76PL536A CMU
-  (UART daisy-chain) - all feeding a single source-agnostic module pool.
+  once - BMW i3 CSC, BMW Mini-E CSC, VW ID.4/MEB CMU, Chrysler Pacifica BPCM
+  (all CAN), and Tesla BQ76PL536A CMU (UART daisy-chain) - all feeding a single
+  source-agnostic module pool.
 - **Multi-bus, multi-transport.** Native TWAI plus SPI CAN (MCP2515 / MCP2518FD),
   and serial, each bus running its own slave dialect. Bus topology is a
   compile-time board table; the slave variant per bus is runtime/NVS config.
@@ -33,6 +34,8 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 | BMW i3 CSC   | CAN  | 12 | `CanI3Source` (`CSC_VARIANT_BMWI3`) |
 | BMW Mini-E CSC | CAN | 12 | `CanI3Source` (`CSC_VARIANT_MINIE`) |
 | Tesla BQ76PL536A | UART | 6 | `TeslaSerialSource` |
+| VW ID.4 / MEB CMU | CAN | up to 13 | `CanVwSource` (`CSC_VARIANT_VW`) |
+| Chrysler Pacifica BPCM | CAN | 16 | `CanPacificaSource` (`CSC_VARIANT_PACIFICA`), RX-only, untested |
 
 ## Supported hardware
 
@@ -90,9 +93,13 @@ PolyBMS merges and builds on earlier work:
   protocol** decode and command CRC originate here.
 - **TeslaBMS lineage** - the Tesla BQ76PL536A UART protocol (ADC scaling,
   Steinhart-Hart temps, chain enumeration).
+- **VW-bms / VWBMSV2** - Tom de Bree (MIT; https://github.com/Tom-evnut/VW-bms).
+  The **VW ID.4 / MEB CMU CAN protocol** (poll + cell/temp/balance decode)
+  originates here.
 - **M5Dial-BMS** - robertwa1974
-  (https://github.com/robertwa1974/M5Dial-BMS). The **LVGL M5 Dial UI** and the
-  **ESP32-S3 port of the Tesla CMU UART driver**.
+  (https://github.com/robertwa1974/M5Dial-BMS). The **LVGL M5 Dial UI**, the
+  **ESP32-S3 port of the Tesla CMU UART driver**, and the **Chrysler Pacifica
+  BPCM** decode.
 - **bmw-i3-bms-tcan485** - hpeyerl. Multi-bus CAN acquisition, the compile-time
   board table, and the CANopen SDO server.
 
