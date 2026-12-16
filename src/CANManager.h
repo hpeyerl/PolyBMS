@@ -101,7 +101,7 @@ public:
     // Sends confirmed SME format: C7 10 00 50 20 00 [counter] [CRC] on 0x080-0x087
     void sendBMWI3Command(int bus);
 
-    // TX - VW CMU broadcast poll (CSC_VARIANT_VW): two standard 0x0BA frames 1 ms
+    // TX - VW CMU broadcast poll (CSC_VARIANT_VW_MEB): two standard 0x0BA frames 1 ms
     // apart, every VW_POLL_INTERVAL_MS. Call from the main-loop per-bus sequencer.
     void sendVWPoll(int bus);
 

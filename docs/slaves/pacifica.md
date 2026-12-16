@@ -1,6 +1,6 @@
 # Chrysler Pacifica BPCM
 
-`CSC_VARIANT_PACIFICA` (5). The Pacifica PHEV Battery Pack Control Module is the
+`CSC_VARIANT_PACIFICA` (4). The Pacifica PHEV Battery Pack Control Module is the
 pack's own BMS. **RX-only, untested.**
 
 - **Transport:** CAN, 500 kbit/s, standard IDs.

@@ -14,7 +14,7 @@ void CanVwSource::service()
     if (!pool_) return;
 
     for (int b = 0; b < MAX_CAN_BUSES; b++) {
-        if (settings.busVariant[b] != CSC_VARIANT_VW) continue;
+        if (settings.busVariant[b] != CSC_VARIANT_VW_MEB) continue;
         for (int a = 1; a <= VW_MAX_MODS; a++) {
             VwSlaveData d;
             if (!can_.getVwSlaveData(b, a, d)) continue;   // never heard this module

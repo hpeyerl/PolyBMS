@@ -3,7 +3,7 @@
 // CanVwSource - VW CMU (MEB / MQB) CAN acquisition source (ModuleSource).
 //
 // Reads CANManager's VwSlaveData staging buffers for every (bus, module) on a
-// bus set to CSC_VARIANT_VW and publishes the readings into a ModulePool. Knows
+// bus set to CSC_VARIANT_VW_MEB and publishes the readings into a ModulePool. Knows
 // the VW shape (up to 13 cells / 3 temps, per-module cell count); the pool and
 // pack aggregation stay generic. sourceId = bus index, localIndex = module
 // number. The pool owns the staleness window (markSeen carries lastSeenMs).

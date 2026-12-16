@@ -94,20 +94,40 @@
 // ---------------------------------------------------------------------------
 // CSC variant selection
 // ---------------------------------------------------------------------------
-// value 0 retired (was a fabricated 0x3D1-0x3D8 scheme that matched no real i3 CSC)
-#define CSC_VARIANT_MINIE       1   // Mini-E CSC  (0x080 cmd / 0x0A0-0x15F cells / 0x170-0x17F temps)
-#define CSC_VARIANT_BMWI3       2   // BMW i3 CSC  (0x080 cmd / 0x100-0x17F; real, confirmed vs SME)
-#define CSC_VARIANT_NONE        3   // vehicle-only bus: no CSCs, skip all CSC frame decode
-// VW and Pacifica appended AFTER NONE so existing boards' stored busVariant[]
-// (NONE=3) keeps its meaning across an OTA - do NOT renumber 1-3.
-#define CSC_VARIANT_VW          4   // VW CMU (MEB/MQB): 0x0BA poll, 0x1B0-0x1EE cells, ext-ID temps/balstat
-#define CSC_VARIANT_PACIFICA    5   // Chrysler Pacifica PHEV BPCM: RX-only, 12V wake pulse
-#define CSC_VARIANT_MAX         CSC_VARIANT_PACIFICA   // highest valid value (UI/console range checks)
+// Real variants are a CONTIGUOUS low range [CSC_VARIANT_MIN..CSC_VARIANT_MAX].
+// Two high values are reserved sentinels so an unprogrammed byte is never a real
+// variant: 0xFE = NONE (deliberate vehicle-only bus), 0xFF = UNSET (blank flash).
+// 0x00 is also treated as unset. The renumber-to-contiguous happened at
+// EEPROM_VERSION 0x25; settingsMigrate() remaps any pre-0x25 stored values.
+#define CSC_VARIANT_MINIE       1       // Mini-E CSC  (0x080 cmd / 0x0A0-0x15F cells / 0x170-0x17F temps)
+#define CSC_VARIANT_BMWI3       2       // BMW i3 CSC  (0x080 cmd / 0x100-0x17F; real, confirmed vs SME)
+#define CSC_VARIANT_VW_MEB      3       // VW CMU (MEB/MQB): 0x0BA poll, 0x1B0-0x1EE cells, ext-ID temps/balstat
+#define CSC_VARIANT_PACIFICA    4       // Chrysler Pacifica PHEV BPCM: RX-only, 12V wake pulse
+#define CSC_VARIANT_MIN         CSC_VARIANT_MINIE      // lowest real variant
+#define CSC_VARIANT_MAX         CSC_VARIANT_PACIFICA   // highest real variant
+#define CSC_VARIANT_NONE        0xFE    // vehicle-only bus: no CSCs, skip all CSC frame decode
+#define CSC_VARIANT_UNSET       0xFF    // blank flash / never configured (normalised to NONE)
 // Factory-reset default for every bus is NONE (fail-safe): a fresh flash does no
 // CSC polling on ANY bus - vehicle bus included - until a human sets the per-bus
 // variant via serial/wifi (busVariant[]). Boards route their seed through this
 // one symbol; see board_config.h kBuses[].defaultVariant.
 #define DEFAULT_CSC_VARIANT     CSC_VARIANT_NONE
+
+// Single source of truth for "is this a configurable variant" and its label.
+// NONE is configurable (deliberate vehicle-only bus); UNSET/0x00/garbage are not.
+static inline bool cscVariantValid(uint8_t v) {
+    return (v >= CSC_VARIANT_MIN && v <= CSC_VARIANT_MAX) || v == CSC_VARIANT_NONE;
+}
+static inline const char *cscVariantName(uint8_t v) {
+    switch (v) {
+        case CSC_VARIANT_MINIE:    return "Mini-E";
+        case CSC_VARIANT_BMWI3:    return "BMW i3";
+        case CSC_VARIANT_VW_MEB:   return "VW CMU";
+        case CSC_VARIANT_PACIFICA: return "Pacifica";
+        case CSC_VARIANT_NONE:     return "none";
+        default:                   return "unset";
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Mini-E / BMWI3 CSC CAN IDs  (CSC_VARIANT_MINIE / CSC_VARIANT_BMWI3)
@@ -144,7 +164,7 @@
 #define MINIE_CELLS_PER_MOD     12      // 12 cells per module, 3 per sub-frame
 
 // ---------------------------------------------------------------------------
-// VW CMU (MEB / MQB e-Golf, GTE) CAN protocol  (CSC_VARIANT_VW)
+// VW CMU (MEB / MQB e-Golf, GTE) CAN protocol  (CSC_VARIANT_VW_MEB)
 // Decoders live in VWProtocol.h (pure functions). Ported from Tom de Bree's
 // VWBMSV2 (Simp ECO Engineering, MIT (c)2019; https://github.com/Tom-evnut/VW-bms
 // commit 4a6a5b9) via robertwa1974/M5Dial-BMS. Bus 500 kbit/s (= TWAI default).
@@ -216,10 +236,13 @@
 #define PAC_WAKE_PULSE_MS       200     // one pulse wakes (per Slyd) - length unconfirmed
 
 // ---------------------------------------------------------------------------
-// NVS / settings version.  Bump whenever EEPROMSettings layout changes.
-// A mismatch triggers a factory-default reset on boot.
+// NVS / settings version.  Bump whenever EEPROMSettings layout OR the stored
+// MEANING of a field changes. On boot loadSettings() dispatches on the stored
+// version: current+checksum-ok -> use as-is; older-but-known -> settingsMigrate()
+// upgrades it in place; blank/unknown/bad-checksum -> factory defaults (logged).
+// When you bump this, add a migration step in settingsMigrate() (main.cpp).
 // ---------------------------------------------------------------------------
-#define EEPROM_VERSION          0x24    // bumped: per-bus busVariant[] + vehicleBus (Phase 3)
+#define EEPROM_VERSION          0x25    // bumped: CSC variant renumber (contiguous + 0xFE NONE)
 #define EEPROM_PAGE             0
 
 // ---------------------------------------------------------------------------
@@ -286,9 +309,10 @@ typedef struct {
     uint8_t  canInhibitEnabled;
     uint32_t chargerHeartbeatID;
     uint8_t  batteryID_u8;   // redundant field kept for struct padding alignment
-    // Per-bus CSC protocol (0=BMW i3, 1=Mini-E, 2=BMWI3, 3=none). busVariant[0]
-    // sits where the old scalar CSCvariant was. vehicleBus = index of the bus that
-    // carries vehicle-facing traffic (Victron/SimpBMS summary TX, SDO, charger HB).
+    // Per-bus CSC protocol; values are the CSC_VARIANT_* symbols (1=Mini-E,
+    // 2=BMW i3, 3=VW, 4=Pacifica, 0xFE=none). busVariant[0] sits where the old
+    // scalar CSCvariant was. vehicleBus = index of the bus that carries vehicle-
+    // facing traffic (Victron/SimpBMS summary TX, SDO, charger HB).
     uint8_t  busVariant[MAX_CAN_BUSES];
     uint8_t  vehicleBus;
 } EEPROMSettings;

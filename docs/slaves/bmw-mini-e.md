@@ -24,4 +24,6 @@ Standard CSC CAN pair on the assigned bus. No special GPIO.
 
 ## Provenance
 
-Decode from Tom de Bree / SimpBMS lineage (MIT). **Hardware-confirmed.**
+Decode from Tom de Bree / SimpBMS lineage (MIT). **Not bench-confirmed here** -
+shares the SimpBMS decode with i3 but has not been run against Mini-E hardware
+on this build.

@@ -307,12 +307,12 @@ async function fetchSettings(){
   const chg=document.getElementById('chargerHeartbeatID');
   if(chg) chg.value='0x'+((d.chargerHeartbeatID||0x305).toString(16).toUpperCase());
   // Per-bus CSC variant + vehicle bus (built from the live bus count)
-  const VAR={3:'None',2:'BMW i3',1:'Mini-E',4:'VW CMU',5:'Pacifica'};
+  const VAR={1:'Mini-E',2:'BMW i3',3:'VW CMU',4:'Pacifica',254:'None'};
   const bv=d.busVariant||[]; const nb=d.numBuses||bv.length;
   const rows=document.getElementById('busrows'); rows.innerHTML='';
   for(let b=0;b<nb;b++){
-    const cur=bv[b]!==undefined?bv[b]:3;
-    let opts=''; [1,2,3,4,5].forEach(v=>{opts+=`<option value="${v}"${v===cur?' selected':''}>${VAR[v]}</option>`;});
+    const cur=bv[b]!==undefined?bv[b]:254;
+    let opts=''; [1,2,3,4,254].forEach(v=>{opts+=`<option value="${v}"${v===cur?' selected':''}>${VAR[v]}</option>`;});
     rows.innerHTML+=`<div class="sfield"><label>CAN${b} CSC variant</label><select class="busvar" data-bus="${b}">${opts}</select></div>`;
   }
   const vb=document.getElementById('vehicleBus'); vb.innerHTML='';
@@ -540,7 +540,7 @@ bool WiFiManager::begin()
             if(!j["wifiSSID"].isNull()){ const char* s=j["wifiSSID"]; if(s){ strncpy(settings.wifiSSID,s,sizeof(settings.wifiSSID)-1); settings.wifiSSID[sizeof(settings.wifiSSID)-1]=0; changed=true; } }
             if(!j["wifiPass"].isNull()){ const char* s=j["wifiPass"]; if(s&&s[0]){ strncpy(settings.wifiPass,s,sizeof(settings.wifiPass)-1); settings.wifiPass[sizeof(settings.wifiPass)-1]=0; changed=true; } }
             JsonArray bv=j["busVariant"].as<JsonArray>();
-            if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=CSC_VARIANT_MINIE&&vv<=CSC_VARIANT_MAX){ settings.busVariant[b]=(uint8_t)vv; changed=true; } } b++; } }
+            if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=0&&vv<=0xFF&&cscVariantValid((uint8_t)vv)){ settings.busVariant[b]=(uint8_t)vv; changed=true; } } b++; } }
             if(changed){ settingsSave(settings); }
             req->send(200,"application/json",changed?"{\"ok\":true}":"{\"ok\":false,\"error\":\"no valid fields\"}");
         }

@@ -309,7 +309,7 @@ void loop()
                     lastBMWCmd[b] = now;
                     can.sendBMWI3Command(b);
                 }
-            } else if (v == CSC_VARIANT_VW) {
+            } else if (v == CSC_VARIANT_VW_MEB) {
                 // VW CMU: broadcast the two-frame 0x0BA poll every VW_POLL_INTERVAL_MS.
                 if (now - lastVWPoll[b] >= VW_POLL_INTERVAL_MS) {
                     lastVWPoll[b] = now;
@@ -398,8 +398,8 @@ static void sanitizeSettings()
     settings.canInhibitEnabled = settings.canInhibitEnabled ? 1 : 0;
     settings.IgnoreTemp       = settings.IgnoreTemp       ? 1 : 0;
     for (int b = 0; b < MAX_CAN_BUSES; b++)
-        if (settings.busVariant[b] < CSC_VARIANT_MINIE || settings.busVariant[b] > CSC_VARIANT_MAX)
-            settings.busVariant[b] = DEFAULT_CSC_VARIANT;   // clamps the retired value 0 too
+        if (!cscVariantValid(settings.busVariant[b]))
+            settings.busVariant[b] = DEFAULT_CSC_VARIANT;   // 0x00/0xFF/garbage -> NONE
     if (settings.vehicleBus >= MAX_CAN_BUSES) settings.vehicleBus = 0;
 
     // Parallel strings must be at least 1 to avoid divide-by-zero
@@ -421,26 +421,80 @@ static void sanitizeSettings()
 }
 
 // =============================================================================
+// settingsMigrate  –  upgrade an older (but intact) NVS image in place.
+//
+// Called by loadSettings() ONLY when the stored checksum is valid but the stored
+// version is older than EEPROM_VERSION. Applies one transform per version step
+// so a board several versions behind walks forward. Returns true and persists
+// (version + checksum bumped) if it reached EEPROM_VERSION, false if it hit a
+// version it does not know how to migrate (caller then falls back to defaults).
+//
+// The literals below are HISTORICAL version numbers and old field encodings:
+// they are frozen constants, not EEPROM_VERSION, and must never be "fixed" to
+// track it. When you bump EEPROM_VERSION, append a new step here.
+// =============================================================================
+static bool settingsMigrate(uint8_t fromVersion)
+{
+    uint8_t v = fromVersion;
+
+    // 0x24 -> 0x25: CSC variants renumbered to a contiguous low range with a
+    // high NONE sentinel. Old scheme: 1=MiniE 2=i3 3=none 4=VW 5=Pacifica.
+    // New scheme: 1=MiniE 2=i3 3=VW 4=Pacifica 0xFE=none.
+    if (v == 0x24) {
+        for (int b = 0; b < MAX_CAN_BUSES; b++) {
+            switch (settings.busVariant[b]) {
+                case 1:  settings.busVariant[b] = CSC_VARIANT_MINIE;    break; // unchanged
+                case 2:  settings.busVariant[b] = CSC_VARIANT_BMWI3;    break; // unchanged
+                case 3:  settings.busVariant[b] = CSC_VARIANT_NONE;     break; // old none
+                case 4:  settings.busVariant[b] = CSC_VARIANT_VW_MEB;       break; // old VW
+                case 5:  settings.busVariant[b] = CSC_VARIANT_PACIFICA; break; // old Pacifica
+                default: settings.busVariant[b] = CSC_VARIANT_NONE;     break;
+            }
+        }
+        v = 0x25;
+    }
+
+    // if (v == 0x25) { ...transform...; v = 0x26; }   <- next step goes here
+
+    if (v != EEPROM_VERSION) return false;   // reached a version we cannot upgrade past
+
+    settings.version  = EEPROM_VERSION;
+    settings.checksum = settingsComputeChecksum(settings);
+    settingsSave(settings);
+    return true;
+}
+
+// =============================================================================
 // loadSettings
 // =============================================================================
 void loadSettings()
 {
     EEPROM.get(EEPROM_PAGE, settings);
 
+    uint8_t storedVer        = settings.version;
     uint8_t expectedChecksum = settingsComputeChecksum(settings);
-    bool versionOk  = (settings.version  == EEPROM_VERSION);
-    bool checksumOk = (settings.checksum == expectedChecksum);
+    bool    checksumOk       = (settings.checksum == expectedChecksum);
 
-    if (!versionOk || !checksumOk) {
-        Logger::console("NVS invalid: version=0x%02X (want 0x%02X) checksum=0x%02X (want 0x%02X). Writing defaults.",
-                        settings.version,  EEPROM_VERSION,
-                        settings.checksum, expectedChecksum);
-        writeDefaults();
-    } else {
+    if (storedVer == EEPROM_VERSION && checksumOk) {
         Logger::console("Settings OK (v0x%02X cksum=0x%02X). OV=%.2fV UV=%.2fV WiFi=%d CanInh=%d",
                         settings.version, settings.checksum,
                         settings.OverVSetpoint, settings.UnderVSetpoint,
                         settings.wifiEnabled, settings.canInhibitEnabled);
+    } else if (storedVer == CSC_VARIANT_UNSET || storedVer == 0x00) {
+        // 0xFF = never written; 0x00 = zeroed region. Both are "no settings yet".
+        Logger::console("NVS blank (v0x%02X): writing defaults.", storedVer);
+        writeDefaults();
+    } else if (storedVer == EEPROM_VERSION && !checksumOk) {
+        Logger::console("NVS checksum bad (v0x%02X cksum=0x%02X want 0x%02X): writing defaults.",
+                        storedVer, settings.checksum, expectedChecksum);
+        writeDefaults();
+    } else if (checksumOk && settingsMigrate(storedVer)) {
+        Logger::console("NVS migrated v0x%02X -> v0x%02X (cksum=0x%02X).",
+                        storedVer, EEPROM_VERSION, settings.checksum);
+    } else {
+        Logger::console("NVS unmigratable (v0x%02X want 0x%02X cksumOk=%d): writing defaults.",
+                        storedVer, EEPROM_VERSION, (int)checksumOk);
+        writeDefaults();
     }
 
     // Always sanitize after load – catches corruption that slipped past the

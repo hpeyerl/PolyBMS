@@ -1,6 +1,6 @@
 # VW ID.4 / MEB CMU
 
-`CSC_VARIANT_VW` (4). VW MEB/MQB cell-monitor (ID.4, e-Golf, GTE). Polled.
+`CSC_VARIANT_VW_MEB` (3). VW MEB/MQB cell-monitor (ID.4, e-Golf, GTE). Polled.
 
 - **Transport:** CAN, 500 kbit/s. Mixes standard and extended IDs.
 - **Geometry:** up to 16 modules; up to **13 cells/module** (modules 1-9; 10-16

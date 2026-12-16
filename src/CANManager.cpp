@@ -374,11 +374,11 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
     }
 
     // ==========================================================================
-    // VW CMU (MEB / MQB) - CSC_VARIANT_VW. Decoders in VWProtocol.h (pure, ported
+    // VW CMU (MEB / MQB) - CSC_VARIANT_VW_MEB. Decoders in VWProtocol.h (pure, ported
     // from Tom de Bree's VWBMSV2). Cells STANDARD 0x1B0-0x1EE; temps/balstat are
     // EXTENDED. Active balancing is NOT wired (see bms_config.h) - read-only here.
     // ==========================================================================
-    if (v == CSC_VARIANT_VW) {
+    if (v == CSC_VARIANT_VW_MEB) {
         int module, sub;
         if (!msg.extended && vwCellIdToModule(id, module, sub)) {
             if (module < 1 || module > VW_MAX_MODS) return;
@@ -740,7 +740,7 @@ uint16_t CANManager::getI3BalMask(int bus, int addr) const
 }
 
 // =============================================================================
-// VW CMU poll (CSC_VARIANT_VW): two broadcast frames on 0x0BA 1 ms apart. The
+// VW CMU poll (CSC_VARIANT_VW_MEB): two broadcast frames on 0x0BA 1 ms apart. The
 // main-loop sequencer throttles the call to VW_POLL_INTERVAL_MS. Standard-ID.
 // (VWProtocol.h VW_POLL_FRAME_1/2, ported from Tom de Bree's VWBMSV2.)
 // =============================================================================
