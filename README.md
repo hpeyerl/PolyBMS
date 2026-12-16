@@ -88,6 +88,18 @@ pio run -e m5dial       # M5Stack Dial     (ESP32-S3, LVGL UI + encoder)
 
 See `docs/ARCHITECTURE.md` for the design.
 
+## Flash from the browser
+
+A web installer (ESP Web Tools) flashes a board over USB from Chrome/Edge - no
+toolchain needed. Pick your board, click Install:
+
+**https://hpeyerl.github.io/PolyBMS/flasher/**
+
+The firmware images are built and published as GitHub Release assets by the
+`Build release firmware` workflow (trigger-only: push a `v*` tag or run it from
+the Actions tab). *The installer page and image downloads require the repo to be
+public with GitHub Pages enabled.*
+
 ## Credits
 
 PolyBMS merges and builds on earlier work:

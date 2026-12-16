@@ -1,0 +1,12 @@
+{
+  "name": "PolyBMS - LilyGo T-CAN485",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "https://github.com/hpeyerl/PolyBMS/releases/latest/download/polybms-t_can485-factory.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

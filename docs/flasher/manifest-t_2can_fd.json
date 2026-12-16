@@ -1,0 +1,12 @@
+{
+  "name": "PolyBMS - LilyGo T-2CAN-FD (MCP2518FD)",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "https://github.com/hpeyerl/PolyBMS/releases/latest/download/polybms-t_2can_fd-factory.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

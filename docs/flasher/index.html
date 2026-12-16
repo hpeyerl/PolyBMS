@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PolyBMS Web Installer</title>
+<meta name="description" content="Flash PolyBMS to your ESP32 board from the browser over USB.">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.0.0/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    --bg: #0b0f14; --card: #121922; --border: #22303d; --accent: #38bdf8;
+    --accent-dim: #0e4f6b; --ok: #22c55e; --warn: #f59e0b;
+    --text: #e6edf3; --sub: #8aa0b2;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text);
+         min-height: 100vh; line-height: 1.55; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
+  header { text-align: center; margin-bottom: 2rem; }
+  .badge { display: inline-block; font-family: var(--mono); font-size: .7rem;
+    color: var(--accent); border: 1px solid var(--accent-dim); border-radius: 2rem;
+    padding: .25rem .9rem; letter-spacing: .08em; margin-bottom: 1rem; }
+  h1 { font-size: clamp(1.9rem, 6vw, 2.8rem); letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .subtitle { margin-top: .5rem; color: var(--sub); font-size: .95rem; }
+  .card { background: var(--card); border: 1px solid var(--border);
+    border-radius: .7rem; padding: 1.3rem 1.4rem; margin-bottom: 1rem; }
+  .card h2 { font-size: 1rem; margin-bottom: .6rem; }
+  .card p, .card li { font-size: .88rem; color: var(--sub); }
+  .card ul { padding-left: 1.2rem; margin-top: .4rem; }
+  .card li { margin-bottom: .25rem; }
+  code { font-family: var(--mono); font-size: .82em; color: var(--accent);
+    background: #0d1b24; padding: .1em .4em; border-radius: .25rem; }
+  .boards { display: grid; gap: .8rem; }
+  @media (min-width: 560px) { .boards { grid-template-columns: 1fr 1fr; } }
+  .board { background: var(--card); border: 1px solid var(--border);
+    border-radius: .7rem; padding: 1.2rem; text-align: center; display: flex;
+    flex-direction: column; }
+  .board h3 { font-size: .98rem; margin-bottom: .2rem; }
+  .board .mcu { font-family: var(--mono); font-size: .72rem; color: var(--sub);
+    margin-bottom: .3rem; }
+  .board .desc { font-size: .8rem; color: var(--sub); margin-bottom: 1rem;
+    flex-grow: 1; }
+  esp-web-install-button { --esp-tools-button-color: var(--accent);
+    --esp-tools-button-text-color: #00131c; }
+  esp-web-install-button::part(button) { background: var(--accent);
+    color: #00131c; font-family: var(--sans); font-weight: 700; font-size: .9rem;
+    padding: .6rem 1.4rem; border: none; border-radius: .4rem; cursor: pointer; }
+  esp-web-install-button::part(button):hover { opacity: .85; }
+  .unsupported { background: #1c1200; border: 1px solid #78350f;
+    border-radius: .4rem; padding: .6rem .8rem; font-size: .78rem;
+    color: var(--warn); }
+  .unsupported a { color: var(--warn); }
+  .warn-box { background: #1c1200; border: 1px solid #78350f; border-radius: .5rem;
+    padding: .7rem 1rem; font-size: .83rem; color: var(--warn); margin-top: .8rem; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; }
+  .cols .h { font-size: .7rem; color: var(--sub); text-transform: uppercase;
+    letter-spacing: .08em; margin-bottom: .4rem; }
+  .cols li { list-style: none; font-size: .82rem; color: var(--text);
+    margin-bottom: .25rem; }
+  footer { margin-top: 2rem; text-align: center; font-size: .78rem;
+    color: var(--sub); font-family: var(--mono); }
+  footer a { color: var(--accent); text-decoration: none; }
+  .step { counter-reset: step; list-style: none; padding: 0; }
+  .step li { counter-increment: step; display: flex; gap: .7rem;
+    align-items: flex-start; margin-bottom: .5rem; }
+  .step li::before { content: counter(step); flex-shrink: 0; width: 1.4rem;
+    height: 1.4rem; background: var(--border); color: var(--accent);
+    font-family: var(--mono); font-size: .72rem; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge">ESP32 / ESP32-S3 - WEB INSTALLER</div>
+    <h1>Poly<span>BMS</span></h1>
+    <p class="subtitle">Flash the firmware to your board straight from this page, over USB.</p>
+  </header>
+
+  <!-- Requirements -->
+  <div class="card">
+    <h2>Before you start</h2>
+    <ul>
+      <li>A <strong>USB-C data cable</strong> (many cheap cables are charge-only - if nothing connects, try another).</li>
+      <li>Google <strong>Chrome</strong> or Microsoft <strong>Edge</strong> (Firefox and Safari do not support Web Serial).</li>
+      <li>Know <strong>which board</strong> you have - pick the matching tile below. Flashing the wrong build can leave the device unresponsive (re-flash the right one to recover).</li>
+    </ul>
+    <div class="warn-box">Installing <strong>erases the device</strong>, including saved settings. Note any custom thresholds / per-bus variants first. On first boot every bus defaults to <code>none</code> (no CSC polling) until you configure it.</div>
+  </div>
+
+  <!-- Board picker -->
+  <div class="boards">
+    <div class="board">
+      <h3>M5Stack Dial</h3>
+      <div class="mcu">ESP32-S3 - env m5dial</div>
+      <div class="desc">Round LVGL display + encoder. Single TWAI bus on Grove B; Tesla CMU on Grove A.</div>
+      <esp-web-install-button manifest="manifest-m5dial.json">
+        <span slot="activate">Install - M5 Dial</span>
+        <span slot="unsupported"><div class="unsupported">Use Chrome/Edge, or flash manually with <a href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">esptool-js</a>.</div></span>
+      </esp-web-install-button>
+    </div>
+
+    <div class="board">
+      <h3>LilyGo T-2CAN-FD</h3>
+      <div class="mcu">ESP32-S3 - env t_2can_fd</div>
+      <div class="desc">Native TWAI (vehicle) + MCP2518FD SPI CAN (CSC). Two buses.</div>
+      <esp-web-install-button manifest="manifest-t_2can_fd.json">
+        <span slot="activate">Install - T-2CAN-FD</span>
+        <span slot="unsupported"><div class="unsupported">Use Chrome/Edge, or flash manually with <a href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">esptool-js</a>.</div></span>
+      </esp-web-install-button>
+    </div>
+
+    <div class="board">
+      <h3>LilyGo T-2CAN</h3>
+      <div class="mcu">ESP32-S3 - env t_2can</div>
+      <div class="desc">Native TWAI (vehicle) + MCP2515 SPI CAN (CSC). Two buses.</div>
+      <esp-web-install-button manifest="manifest-t_2can.json">
+        <span slot="activate">Install - T-2CAN</span>
+        <span slot="unsupported"><div class="unsupported">Use Chrome/Edge, or flash manually with <a href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">esptool-js</a>.</div></span>
+      </esp-web-install-button>
+    </div>
+
+    <div class="board">
+      <h3>LilyGo T-CAN485</h3>
+      <div class="mcu">ESP32 - env t_can485</div>
+      <div class="desc">Single native TWAI bus. The original TCAN485 line (plain ESP32).</div>
+      <esp-web-install-button manifest="manifest-t_can485.json">
+        <span slot="activate">Install - T-CAN485</span>
+        <span slot="unsupported"><div class="unsupported">Use Chrome/Edge, or flash manually with <a href="https://espressif.github.io/esptool-js/" target="_blank" rel="noopener">esptool-js</a>.</div></span>
+      </esp-web-install-button>
+    </div>
+  </div>
+
+  <div class="warn-box" style="margin-top:1rem">If the board does not enter download mode automatically, hold its <strong>BOOT</strong> button while plugging in (or while clicking Install), then release.</div>
+
+  <!-- After flashing -->
+  <div class="card">
+    <h2>After flashing</h2>
+    <ol class="step">
+      <li>The board reboots into PolyBMS.</li>
+      <li>Enable Wi-Fi, then join its AP and open <code>http://192.168.4.1</code> (or the console over USB serial).</li>
+      <li>In <strong>Settings</strong>: set pack topology (series modules, cells, thresholds), pick the <strong>vehicle bus</strong>, and set each bus's <strong>CSC variant</strong> (Mini-E, BMW i3, VW CMU, Pacifica, Fiat 500e, or none).</li>
+      <li>Connect your modules - cell data appears within a few seconds.</li>
+    </ol>
+  </div>
+
+  <!-- Reference -->
+  <div class="card">
+    <div class="cols">
+      <div>
+        <div class="h">Slaves</div>
+        <ul>
+          <li>BMW i3 CSC</li>
+          <li>BMW Mini-E CSC</li>
+          <li>VW ID.4 / MEB CMU</li>
+          <li>Chrysler Pacifica BPCM</li>
+          <li>Fiat 500e (scaffold)</li>
+          <li>Tesla BQ76PL536A (UART)</li>
+        </ul>
+      </div>
+      <div>
+        <div class="h">Features</div>
+        <ul>
+          <li>Mixed-slave packs</li>
+          <li>Multi-bus / multi-transport</li>
+          <li>SimpBMS / Victron CAN TX</li>
+          <li>Web dashboard + console</li>
+          <li>SavvyCAN / GVRET (TCP 23)</li>
+          <li>Active balancing (i3)</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <a href="https://github.com/hpeyerl/PolyBMS" target="_blank" rel="noopener">github.com/hpeyerl/PolyBMS</a>
+    &nbsp;&middot;&nbsp; MIT &nbsp;&middot;&nbsp; firmware from the latest GitHub Release
+  </footer>
+
+</div>
+</body>
+</html>

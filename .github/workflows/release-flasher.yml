@@ -1,0 +1,86 @@
+name: Build release firmware (web flasher)
+
+# Trigger-only: never runs on ordinary pushes. Either push a version tag
+# (git tag v1.2.3 && git push --tags) or hit "Run workflow" in the Actions
+# tab and supply a tag. Builds every board, merges a flashable factory.bin,
+# and publishes them as assets on the GitHub Release the web installer reads
+# (docs/flasher/ -> releases/latest/download/polybms-<env>-factory.bin).
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update (e.g. v1.2.3)'
+        required: true
+
+permissions:
+  contents: write   # create the release + upload assets
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { env: m5dial,    chip: esp32s3, boot_offset: '0x0',    flash_size: 8MB }
+          - { env: t_2can_fd, chip: esp32s3, boot_offset: '0x0',    flash_size: 8MB }
+          - { env: t_2can,    chip: esp32s3, boot_offset: '0x0',    flash_size: 8MB }
+          - { env: t_can485,  chip: esp32,   boot_offset: '0x1000', flash_size: 4MB }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO + esptool
+        run: pip install platformio "esptool>=4.6,<5"
+
+      - name: Build ${{ matrix.env }}
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Merge factory image
+        run: |
+          B=.pio/build/${{ matrix.env }}
+          BOOT_APP0=$(ls ~/.platformio/packages/framework-arduinoespressif32*/tools/partitions/boot_app0.bin | head -1)
+          python -m esptool --chip ${{ matrix.chip }} merge_bin \
+            -o polybms-${{ matrix.env }}-factory.bin \
+            --flash_mode dio --flash_size ${{ matrix.flash_size }} \
+            ${{ matrix.boot_offset }} "$B/bootloader.bin" \
+            0x8000 "$B/partitions.bin" \
+            0xe000 "$BOOT_APP0" \
+            0x10000 "$B/firmware.bin"
+          ls -l polybms-${{ matrix.env }}-factory.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polybms-${{ matrix.env }}-factory
+          path: polybms-${{ matrix.env }}-factory.bin
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: ${{ github.event.inputs.tag || github.ref_name }}
+          make_latest: true
+          files: dist/*-factory.bin
+          body: |
+            PolyBMS firmware for the web installer and manual flashing.
+
+            Flash from the browser: https://hpeyerl.github.io/PolyBMS/flasher/
+            Each `polybms-<board>-factory.bin` is a full image for offset 0x0
+            (bootloader + partitions + app), flashable with esptool at `0x0`.

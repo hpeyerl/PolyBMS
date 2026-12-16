@@ -1,0 +1,12 @@
+{
+  "name": "PolyBMS - M5Stack Dial",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "https://github.com/hpeyerl/PolyBMS/releases/latest/download/polybms-m5dial-factory.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
