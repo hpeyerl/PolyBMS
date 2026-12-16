@@ -29,13 +29,16 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 
 ## Supported slaves
 
+Per-variant wiring, bus IDs, and caveats live in
+[`docs/slaves/`](docs/slaves/README.md).
+
 | Slave | Transport | Cells | Notes |
 |---|---|---|---|
-| BMW i3 CSC   | CAN  | 12 | |
-| BMW Mini-E CSC | CAN | 12 | |
-| Tesla BQ76PL536A | UART | 6 | |
-| VW ID.4 / MEB CMU | CAN | up to 13 | |
-| Chrysler Pacifica BPCM | CAN | 16 | RX-only, untested |
+| [BMW i3 CSC](docs/slaves/bmw-i3.md)   | CAN  | 12 | |
+| [BMW Mini-E CSC](docs/slaves/bmw-mini-e.md) | CAN | 12 | |
+| [Tesla BQ76PL536A](docs/slaves/tesla.md) | UART | 6 | |
+| [VW ID.4 / MEB CMU](docs/slaves/vw-id4.md) | CAN | up to 13 | poll bus must TX |
+| [Chrysler Pacifica BPCM](docs/slaves/pacifica.md) | CAN | 16 | RX-only, 12V wake, untested |
 
 ## Supported hardware
 
