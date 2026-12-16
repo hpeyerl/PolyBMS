@@ -11,9 +11,9 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
   across two CAN buses** (see the Pack screenshot) - impossible on a
   single-bus i3 BMS.
 - **Mixed-slave packs.** One pack can combine different cell-monitor types at
-  once - BMW i3 CSC, BMW Mini-E CSC, VW ID.4/MEB CMU, Chrysler Pacifica BPCM
-  (all CAN), and Tesla BQ76PL536A CMU (UART daisy-chain) - all feeding a single
-  source-agnostic module pool.
+  once - BMW i3 CSC, BMW Mini-E CSC, VW ID.4/MEB CMU, Chrysler Pacifica BPCM,
+  Fiat 500e CSC (all CAN), and Tesla BQ76PL536A CMU (UART daisy-chain) - all
+  feeding a single source-agnostic module pool.
 - **Multi-bus, multi-transport.** Native TWAI plus SPI CAN (MCP2515 / MCP2518FD),
   and serial, each bus running its own slave dialect. Bus topology is a
   compile-time board table; the slave variant per bus is runtime/NVS config.
@@ -39,6 +39,7 @@ Per-variant wiring, bus IDs, and caveats live in
 | [Tesla BQ76PL536A](docs/slaves/tesla.md) | UART | 6 | |
 | [VW ID.4 / MEB CMU](docs/slaves/vw-id4.md) | CAN | up to 13 | poll bus must TX |
 | [Chrysler Pacifica BPCM](docs/slaves/pacifica.md) | CAN | 16 | RX-only, 12V wake, untested |
+| [Fiat 500e (1st gen)](docs/slaves/fiat-500e.md) | CAN | 97 total | UDS/ISO-TP, cells-only scaffold, untested |
 
 ## Supported hardware
 
@@ -103,6 +104,10 @@ PolyBMS merges and builds on earlier work:
   (https://github.com/robertwa1974/M5Dial-BMS). The **LVGL M5 Dial UI**, the
   **ESP32-S3 port of the Tesla CMU UART driver**, and the **Chrysler Pacifica
   BPCM** decode.
+- **Fiat500E_BMS_reverseEng** - Peterson (github peperast). The **Fiat 500e
+  (1st gen) internal CSC protocol** (UDS/ISO-TP framing + cell decode) comes
+  from this reverse-engineering work; the PolyBMS driver is a clean
+  reimplementation from the wire protocol. Cells-only scaffold, unconfirmed.
 - **bmw-i3-bms-tcan485** - hpeyerl. Multi-bus CAN acquisition, the compile-time
   board table, and the CANopen SDO server.
 

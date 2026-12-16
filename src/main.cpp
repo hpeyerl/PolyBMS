@@ -23,6 +23,7 @@
 #include "CanI3Source.h"
 #include "CanVwSource.h"
 #include "CanPacificaSource.h"
+#include "CanFiat500eSource.h"
 #if defined(HAS_TESLA_SERIAL)
 #include "TeslaSerialSource.h"
 #endif
@@ -45,6 +46,7 @@ WiFiManager      wifi;
 CanI3Source      i3src(can);   // BMW i3 / Mini-E CAN acquisition -> fills the bms pool
 CanVwSource      vwsrc(can);   // VW CMU (MEB/MQB) CAN acquisition -> same pool
 CanPacificaSource pacsrc(can); // Chrysler Pacifica BPCM CAN acquisition -> same pool
+CanFiat500eSource fiatsrc(can);// Fiat 500e CSC CAN acquisition -> same pool (scaffold)
 #if defined(HAS_TESLA_SERIAL)
 TeslaSerialSource teslasrc(TESLA_UART, TESLA_RX_PIN, TESLA_TX_PIN,
                            TESLA_BAUD, TESLA_SOURCE_ID); // Tesla CMU UART -> same pool
@@ -201,6 +203,7 @@ void setup()
     i3src.begin(bms);
     vwsrc.begin(bms);
     pacsrc.begin(bms);
+    fiatsrc.begin(bms);
 
     // Pacifica BPCM wake: if any bus is set to Pacifica, pulse the external 12 V
     // switch once so the pack's own BMS starts broadcasting (no-op if no wake GPIO).
@@ -256,6 +259,7 @@ void loop()
         i3src.service();      // publish BMW i3 / Mini-E CAN readings into the pool
         vwsrc.service();      // publish VW CMU readings (VW buses only)
         pacsrc.service();     // publish Pacifica BPCM readings (Pacifica buses only)
+        fiatsrc.service();    // publish Fiat 500e CSC readings (Fiat buses only)
 #if defined(HAS_TESLA_SERIAL)
         teslasrc.service();   // publish Tesla CMU readings into the same pool
 #endif

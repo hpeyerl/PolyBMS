@@ -103,8 +103,9 @@
 #define CSC_VARIANT_BMWI3       2       // BMW i3 CSC  (0x080 cmd / 0x100-0x17F; real, confirmed vs SME)
 #define CSC_VARIANT_VW_MEB      3       // VW CMU (MEB/MQB): 0x0BA poll, 0x1B0-0x1EE cells, ext-ID temps/balstat
 #define CSC_VARIANT_PACIFICA    4       // Chrysler Pacifica PHEV BPCM: RX-only, 12V wake pulse
+#define CSC_VARIANT_FIAT500E    5       // Fiat 500e (1st gen) internal CSC bus: UDS/ISO-TP, cells only (scaffold)
 #define CSC_VARIANT_MIN         CSC_VARIANT_MINIE      // lowest real variant
-#define CSC_VARIANT_MAX         CSC_VARIANT_PACIFICA   // highest real variant
+#define CSC_VARIANT_MAX         CSC_VARIANT_FIAT500E   // highest real variant
 #define CSC_VARIANT_NONE        0xFE    // vehicle-only bus: no CSCs, skip all CSC frame decode
 #define CSC_VARIANT_UNSET       0xFF    // blank flash / never configured (normalised to NONE)
 // Factory-reset default for every bus is NONE (fail-safe): a fresh flash does no
@@ -124,6 +125,7 @@ static inline const char *cscVariantName(uint8_t v) {
         case CSC_VARIANT_BMWI3:    return "BMW i3";
         case CSC_VARIANT_VW_MEB:   return "VW CMU";
         case CSC_VARIANT_PACIFICA: return "Pacifica";
+        case CSC_VARIANT_FIAT500E: return "Fiat 500e";
         case CSC_VARIANT_NONE:     return "none";
         default:                   return "unset";
     }
@@ -234,6 +236,34 @@ static inline const char *cscVariantName(uint8_t v) {
 #endif
 #define PAC_WAKE_ACTIVE         HIGH    // level that turns the external switch on
 #define PAC_WAKE_PULSE_MS       200     // one pulse wakes (per Slyd) - length unconfirmed
+
+// ---------------------------------------------------------------------------
+// Fiat 500e (1st gen) internal CSC bus  (CSC_VARIANT_FIAT500E)
+// Decoders + ISO-TP reassembler in Fiat500eProtocol.h (pure). SCAFFOLD: cells
+// only - temperature and balance bytes are not yet identified (see that header's
+// TODOs). Clean reimplementation from the wire protocol Peterson (github
+// peperast) reverse-engineered; 500 kbit/s STANDARD IDs. The pack's SECOND CAN
+// bus (external EVCU: extended 0xNNNNA046, pack-level only) is the stock
+// BMS->vehicle link and is NOT used by PolyBMS.
+//   CSCs 0x11,0x13..0x21 (odd): module = (id-0x11)/2, 9 modules {12,10,10,10,10,
+//   10,11,12,12} = 97 cells. UDS/ISO-TP; a completed 0x71 0x07 message carries
+//   cells from byte 13, 14-bit big-endian, mV = raw*0.38149 + 18.2 (provisional).
+// ---------------------------------------------------------------------------
+#define FIAT_CSC_ID_MIN         0x11
+#define FIAT_CSC_ID_MAX         0x21
+#define FIAT_MAX_MODS           9
+#define FIAT_MAX_CELLS_PER_MOD  12      // largest per-CSC cell count (modules 0, 7, 8)
+#define FIAT_TOTAL_CELLS        97
+#define FIAT_ISOTP_MAX          64      // reassembly buffer (largest observed message < 40 B)
+#define FIAT_CELL_SIG0          0x71    // completed-message signature byte 0 (UDS positive resp)
+#define FIAT_CELL_SIG1          0x07    // signature byte 1 (the cell routine)
+#define FIAT_CELL_DATA_OFFSET   13      // byte where packed cell data begins
+#define FIAT_CELL_BITS          14      // bits per cell, big-endian
+#define FIAT_CELL_SCALE         0.38149f // mV per LSB (PROVISIONAL - retune per build)
+#define FIAT_CELL_OFFSET        18.2f    // mV offset (PROVISIONAL - retune per build)
+#define FIAT_TEMPS_PER_MOD      2       // reserved; temperatures not yet identified
+#define FIAT_TIMEOUT_MS         3000    // module offline after this long without cell frames
+#define FIAT_TEMP_INVALID       -100.0f // sensor not yet reported / unknown
 
 // ---------------------------------------------------------------------------
 // NVS / settings version.  Bump whenever EEPROMSettings layout OR the stored

@@ -11,6 +11,7 @@
 #include "CRC8.h"
 #include "VWProtocol.h"
 #include "PacificaProtocol.h"
+#include "Fiat500eProtocol.h"
 
 extern PackManager bms;
 extern EEPROMSettings   settings;
@@ -27,6 +28,8 @@ CANManager::CANManager()
     memset(vwAcc,  0, sizeof(vwAcc));
     memset(pacData, 0, sizeof(pacData));
     memset(pacAcc,  0, sizeof(pacAcc));
+    memset(fiatData, 0, sizeof(fiatData));
+    memset(fiatTp,   0, sizeof(fiatTp));
     memset(vwLastPoll, 0, sizeof(vwLastPoll));
     // Temps start at the "absent" sentinel (NOT 0, which reads as a real 0 C and
     // would skew the pack average before any temp frame arrives). The sources
@@ -478,6 +481,32 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
         // 0x307 / 0x150 (and anything else): fall through to the log path below.
     }
 
+    // ==========================================================================
+    // Fiat 500e (1st gen) internal CSC bus - CSC_VARIANT_FIAT500E. UDS/ISO-TP;
+    // reassembler + cell decode in Fiat500eProtocol.h. Cells only for now; temps
+    // and balance are not yet identified on the wire (scaffold for Peterson).
+    // ==========================================================================
+    if (v == CSC_VARIANT_FIAT500E && !msg.extended) {
+        int mod0 = fiatCscIdToModule(id);
+        if (mod0 >= 0) {
+            int addr = mod0 + 1;                       // 1-based module for staging/pool
+            FiatIsoTp &tp = fiatTp[bus][addr];
+            if (fiatIsoTpFeed(tp, msg.data, dlc)) {    // true once a message is complete
+                uint16_t mv[FIAT_MAX_CELLS_PER_MOD];
+                int n = fiatDecodeCells(tp.buf, tp.len, mod0, mv, FIAT_MAX_CELLS_PER_MOD);
+                if (n > 0) {
+                    Fiat500eSlaveData &d = fiatData[bus][addr];
+                    d.numCells = (uint8_t)n;
+                    for (int c = 0; c < n; c++) d.cellV[c] = mv[c] * 0.001f;
+                    d.fresh      = true;
+                    d.lastSeenMs = millis();
+                }
+            }
+            return;
+        }
+        // request / other (even) IDs: fall through to the log path (GVRET-snoopable)
+    }
+
     // Any frame outside the CSC range means an external device (inverter/charger)
     // is present that will ACK our Victron summary frames.
     if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
@@ -521,6 +550,15 @@ bool CANManager::getPacSlaveData(int bus, int addr, PacSlaveData &out)
     if (addr < 1 || addr > PAC_MAX_MODS) return false;
     out = pacData[bus][addr];
     pacData[bus][addr].fresh = false;
+    return out.lastSeenMs > 0;
+}
+
+bool CANManager::getFiat500eSlaveData(int bus, int addr, Fiat500eSlaveData &out)
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
+    if (addr < 1 || addr > FIAT_MAX_MODS) return false;
+    out = fiatData[bus][addr];
+    fiatData[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
 }
 

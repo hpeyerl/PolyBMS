@@ -120,7 +120,7 @@ void SerialConsole::printMenu()
     Logger::console("  LOGLEVEL=N       0=debug 1=info 2=warn 3=error 4=off [%d]", settings.logLevel);
     Logger::console("  CANINHIBIT=0/1   CAN-based balance inhibit [%s]", settings.canInhibitEnabled ? "ON" : "OFF");
     Logger::console("  CHGID=0xNNN      Charger heartbeat CAN ID [0x%03X]", settings.chargerHeartbeatID);
-    Logger::console("  CANx_VARIANT=0..4  per-bus CSC: 0=none 1=MiniE 2=i3 3=VW 4=Pacifica [can0=%s]", cscVariantName(settings.busVariant[0]));
+    Logger::console("  CANx_VARIANT=0..5  per-bus CSC: 0=none 1=MiniE 2=i3 3=VW 4=Pacifica 5=Fiat500e [can0=%s]", cscVariantName(settings.busVariant[0]));
     Logger::console("  VEHICLE_BUS=N    bus carrying vehicle/summary/SDO traffic [%d]", settings.vehicleBus);
     Logger::console("  REBOOT           Reboot the device\n");
 
@@ -437,7 +437,7 @@ void SerialConsole::handleConfigCmd()
             settings.busVariant[bus] = variant;
             needSave = true;
             Logger::console("CAN%d variant: %s", bus, cscVariantName(variant));
-        } else Logger::console("Invalid: 0=none, 1=Mini-E, 2=BMW i3, 3=VW, 4=Pacifica");
+        } else Logger::console("Invalid: 0=none, 1=Mini-E, 2=BMW i3, 3=VW, 4=Pacifica, 5=Fiat 500e");
     }
     else if (cmdString == "VEHICLE_BUS") {
         if (newValue >= 0 && newValue < MAX_CAN_BUSES) {

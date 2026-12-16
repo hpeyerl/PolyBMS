@@ -307,12 +307,12 @@ async function fetchSettings(){
   const chg=document.getElementById('chargerHeartbeatID');
   if(chg) chg.value='0x'+((d.chargerHeartbeatID||0x305).toString(16).toUpperCase());
   // Per-bus CSC variant + vehicle bus (built from the live bus count)
-  const VAR={1:'Mini-E',2:'BMW i3',3:'VW CMU',4:'Pacifica',254:'None'};
+  const VAR={1:'Mini-E',2:'BMW i3',3:'VW CMU',4:'Pacifica',5:'Fiat 500e',254:'None'};
   const bv=d.busVariant||[]; const nb=d.numBuses||bv.length;
   const rows=document.getElementById('busrows'); rows.innerHTML='';
   for(let b=0;b<nb;b++){
     const cur=bv[b]!==undefined?bv[b]:254;
-    let opts=''; [1,2,3,4,254].forEach(v=>{opts+=`<option value="${v}"${v===cur?' selected':''}>${VAR[v]}</option>`;});
+    let opts=''; [1,2,3,4,5,254].forEach(v=>{opts+=`<option value="${v}"${v===cur?' selected':''}>${VAR[v]}</option>`;});
     rows.innerHTML+=`<div class="sfield"><label>CAN${b} CSC variant</label><select class="busvar" data-bus="${b}">${opts}</select></div>`;
   }
   const vb=document.getElementById('vehicleBus'); vb.innerHTML='';

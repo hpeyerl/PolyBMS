@@ -24,6 +24,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "bms_config.h"
+#include "Fiat500eProtocol.h"   // FiatIsoTp (per-module ISO-TP reassembly state)
 #include "can/ICanBackend.h"
 #include "can/TwaiBackend.h"
 #if MAX_CAN_BUSES > 1
@@ -60,6 +61,16 @@ struct VwSlaveData {
 struct PacSlaveData {
     float    cellV[PAC_CELLS_PER_MOD];  // cell voltages in volts
     float    temp[PAC_TEMPS_PER_MOD];   // temperatures in degC (PAC_TEMP_INVALID = absent)
+    bool     fresh;
+    uint32_t lastSeenMs;
+};
+
+// Fiat 500e CSC staging - populated by CAN RX task (ISO-TP reassembled), read by
+// CanFiat500eSource. Index 0 unused; 1..FIAT_MAX_MODS = module number. Cells
+// only for now (temperature/balance bytes not yet identified on the wire).
+struct Fiat500eSlaveData {
+    float    cellV[FIAT_MAX_CELLS_PER_MOD];  // cell voltages in volts
+    uint8_t  numCells;                       // cells reported by this module
     bool     fresh;
     uint32_t lastSeenMs;
 };
@@ -132,6 +143,9 @@ public:
     // Pacifica BPCM slave data (called by CanPacificaSource each BMS cycle)
     bool getPacSlaveData(int bus, int addr, PacSlaveData &out);
 
+    // Fiat 500e CSC slave data (called by CanFiat500eSource each BMS cycle)
+    bool getFiat500eSlaveData(int bus, int addr, Fiat500eSlaveData &out);
+
     // Unassigned CSC detection (set by RX task when 0x4A0 seen without known ID)
     bool  hasUnassignedCSC() const;
     void  clearUnassignedFlag();
@@ -183,6 +197,11 @@ private:
         uint16_t cellMv[PAC_CELLS_PER_MOD];
         uint8_t  framesRx;   // bits 0..3 = the four cell sub-frames
     } pacAcc[MAX_CAN_BUSES][PAC_MAX_MODS + 1];
+
+    // Fiat 500e CSC staging + per-module ISO-TP reassembly state, indexed
+    // [bus][module 1..FIAT_MAX_MODS].
+    Fiat500eSlaveData fiatData[MAX_CAN_BUSES][FIAT_MAX_MODS + 1];
+    FiatIsoTp         fiatTp[MAX_CAN_BUSES][FIAT_MAX_MODS + 1];
 
     // Manual BMWI3 balance test: per-module bleed target in mV (0 = off) and the
     // command byte[4] enable encoding to use for that slot. The periodic command
