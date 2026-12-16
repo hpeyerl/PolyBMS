@@ -29,13 +29,13 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
 
 ## Supported slaves
 
-| Slave | Transport | Cells | Source |
+| Slave | Transport | Cells | Notes |
 |---|---|---|---|
-| BMW i3 CSC   | CAN  | 12 | `CanI3Source` (`CSC_VARIANT_BMWI3`) |
-| BMW Mini-E CSC | CAN | 12 | `CanI3Source` (`CSC_VARIANT_MINIE`) |
-| Tesla BQ76PL536A | UART | 6 | `TeslaSerialSource` |
-| VW ID.4 / MEB CMU | CAN | up to 13 | `CanVwSource` (`CSC_VARIANT_VW`) |
-| Chrysler Pacifica BPCM | CAN | 16 | `CanPacificaSource` (`CSC_VARIANT_PACIFICA`), RX-only, untested |
+| BMW i3 CSC   | CAN  | 12 | |
+| BMW Mini-E CSC | CAN | 12 | |
+| Tesla BQ76PL536A | UART | 6 | |
+| VW ID.4 / MEB CMU | CAN | up to 13 | |
+| Chrysler Pacifica BPCM | CAN | 16 | RX-only, untested |
 
 ## Supported hardware
 
