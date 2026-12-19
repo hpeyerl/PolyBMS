@@ -435,6 +435,7 @@ void SerialConsole::handleConfigCmd()
             Logger::console("Invalid bus (0-%d)", MAX_CAN_BUSES - 1);
         } else if (cscVariantValid(variant)) {
             settings.busVariant[bus] = variant;
+            can.bindBusVariant(bus);   // re-point this bus's RX decoder
             needSave = true;
             Logger::console("CAN%d variant: %s", bus, cscVariantName(variant));
         } else Logger::console("Invalid: 0=none, 1=Mini-E, 2=BMW i3, 3=VW, 4=Pacifica, 5=Fiat 500e");

@@ -30,6 +30,9 @@
 #include <ArduinoJson.h>
 #include <EEPROM.h>
 #include <driver/twai.h>
+#if defined(HAS_DISPLAY)
+#include "display/Screenshot.h"   // GET /screenshot.bmp (LVGL snapshot)
+#endif
 
 extern PackManager bms;
 extern EEPROMSettings   settings;
@@ -540,7 +543,7 @@ bool WiFiManager::begin()
             if(!j["wifiSSID"].isNull()){ const char* s=j["wifiSSID"]; if(s){ strncpy(settings.wifiSSID,s,sizeof(settings.wifiSSID)-1); settings.wifiSSID[sizeof(settings.wifiSSID)-1]=0; changed=true; } }
             if(!j["wifiPass"].isNull()){ const char* s=j["wifiPass"]; if(s&&s[0]){ strncpy(settings.wifiPass,s,sizeof(settings.wifiPass)-1); settings.wifiPass[sizeof(settings.wifiPass)-1]=0; changed=true; } }
             JsonArray bv=j["busVariant"].as<JsonArray>();
-            if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=0&&vv<=0xFF&&cscVariantValid((uint8_t)vv)){ settings.busVariant[b]=(uint8_t)vv; changed=true; } } b++; } }
+            if(bv){ int b=0; for(JsonVariant x: bv){ if(b<kNumBuses){ int vv=x.as<int>(); if(vv>=0&&vv<=0xFF&&cscVariantValid((uint8_t)vv)){ settings.busVariant[b]=(uint8_t)vv; can.bindBusVariant(b); changed=true; } } b++; } }
             if(changed){ settingsSave(settings); }
             req->send(200,"application/json",changed?"{\"ok\":true}":"{\"ok\":false,\"error\":\"no valid fields\"}");
         }
@@ -604,6 +607,27 @@ bool WiFiManager::begin()
         delay(500);
         ESP.restart();
     });
+
+#if defined(HAS_DISPLAY)
+    // --- GET /screenshot.bmp (display-bearing boards) ---
+    // First hit requests a capture and returns 503; once the display loop has
+    // taken the snapshot, a repeat hit serves the BMP and consumes it. Poll in
+    // a short retry loop; navigate the UI between captures to grab each page.
+    server->on("/screenshot.bmp", HTTP_GET, [](AsyncWebServerRequest *req) {
+        size_t len = 0;
+        const uint8_t *bmp = screenshotData(&len);
+        if (bmp && len) {
+            AsyncWebServerResponse *resp =
+                req->beginResponse_P(200, "image/bmp", bmp, len);
+            resp->addHeader("Cache-Control", "no-store");
+            req->send(resp);
+            screenshotConsume();
+        } else {
+            screenshotRequest();
+            req->send(503, "text/plain", "capturing - retry\n");
+        }
+    });
+#endif
 
     // --- OTA firmware update ---
     //   GET  /update  -> minimal browser upload form (also the target the

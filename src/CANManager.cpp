@@ -1,5 +1,10 @@
 // =============================================================================
-// CANManager.cpp  - BMW i3 CSC BMS on LilyGo T-CAN485
+// CANManager.cpp - multi-bus CAN transport + per-bus CSC protocol decode/TX.
+//
+// processRxFrame() dispatches on settings.busVariant[bus]: i3 / Mini-E decode is
+// inline here; VW / Pacifica / Fiat decode via their *Protocol.h headers. Also
+// owns the vehicle-facing TX (SimpBMS summary + CANopen SDO). Board- and
+// variant-agnostic; see CANManager.h for the slave-protocol extraction note.
 // =============================================================================
 #include "CANManager.h"
 #include "bms_config.h"
@@ -52,6 +57,7 @@ CANManager::CANManager()
         miniE_mescycle[b]  = 0;
         miniE_testcycle[b] = 0;
         bmwI3_counter[b] = 0;
+        busDecoder[b]    = nullptr;   // bound from settings in begin()
     }
 }
 
@@ -116,6 +122,9 @@ bool CANManager::begin()
 
     running  = true;
     lastRxMs = 0;   // disarm the liveness watchdog until the first frame arrives
+    // Bind each bus's decoder from the (already loaded/migrated) settings before
+    // any RX task can run.
+    for (int b = 0; b < MAX_CAN_BUSES; b++) bindBusVariant(b);
     for (int b = 0; b < kNumBuses; b++) {
         if (!backends[b]) continue;
         char name[12];
@@ -195,7 +204,6 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
 {
     uint32_t id  = msg.id;
     uint8_t  dlc = msg.len;
-    uint8_t  v   = settings.busVariant[bus];   // this bus's CSC protocol
 
     // Charger heartbeat - only counts on the vehicle bus
     if (bus == settings.vehicleBus &&
@@ -215,131 +223,164 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
         return;
     }
 
-    // (A former native 0x3D1-0x3D8 / 0x3B1-0x3B8 cell+temp decode was removed here -
-    //  fabricated upstream scheme, matched no real i3 CSC. The real i3 cell/temp
-    //  decode is the 0x100-0x17F block below.)
+    // Per-bus CSC decode. The decoder bound for this bus (if any) gets first
+    // crack; it returns true when it owns the frame. Everything else - and any
+    // in-variant frame the decoder lets through (VW/Pacifica/Fiat non-cell
+    // traffic) - falls to the external-device / log path below.
+    CscDecoder dec = busDecoder[bus];
+    if (dec && (this->*dec)(bus, msg)) return;
 
-    // BMW i3 enumeration reply 0x4A0. NOTE: the 0x080/0x0A0 management commands are
-    // real (seen from the SME); this 0x4A0 DMC reply is unverified on hardware -
-    // kept for the enumerate flow.
-    if (v == CSC_VARIANT_BMWI3 && id == 0x4A0 && dlc >= 8) {
+    // Any frame outside the CSC range means an external device (inverter/charger)
+    // is present that will ACK our Victron summary frames.
+    if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
+    wifiLogCAN((uint8_t)bus, id, (uint8_t *)msg.data, dlc);
+}
+
+// Bind this bus's decoder from its CSC variant. The single pointer store is
+// atomic on the ESP32 (aligned 32-bit), so the RX task on core 0 reads a
+// complete old-or-new value without a lock - the same guarantee the live
+// settings.busVariant[] byte read had before this became a bound pointer.
+void CANManager::bindBusVariant(int bus)
+{
+    if (bus < 0 || bus >= MAX_CAN_BUSES) return;
+    switch (settings.busVariant[bus]) {
+        case CSC_VARIANT_BMWI3:    busDecoder[bus] = &CANManager::decodeBmwI3;    break;
+        case CSC_VARIANT_MINIE:    busDecoder[bus] = &CANManager::decodeMiniE;    break;
+        case CSC_VARIANT_VW_MEB:   busDecoder[bus] = &CANManager::decodeVW;       break;
+        case CSC_VARIANT_PACIFICA: busDecoder[bus] = &CANManager::decodePacifica; break;
+        case CSC_VARIANT_FIAT500E: busDecoder[bus] = &CANManager::decodeFiat500e; break;
+        default:                   busDecoder[bus] = nullptr;                     break; // none/unset
+    }
+}
+
+// ==========================================================================
+// BMW i3 CSC (BMWI3 variant) - confirmed protocol from SME capture
+//
+// Frame ID structure: upper byte = type, lower nibble = module address (0-based)
+//   0x10N = CSC heartbeat/status (N = module addr)
+//   0x11N = CSC init/ack
+//   0x12N = cells 1-3   (LE 16-bit, 1mV/bit, D7=0, D8=CRC)
+//   0x13N = cells 4-6
+//   0x14N = cells 7-9
+//   0x15N = cells 10-12
+//   0x16N = raw NTC ADC values (3x LE 16-bit thermistors, D7=0, D8=CRC)
+//   0x17N = status2: D1-D4 = NTC cell temps (val-40 degC); D5 = CSC IC temp
+//   0x1CN = balance/fault status flags
+//   0x1DN = additional status flags
+// 0x4A0 is the (unverified) enumeration DMC reply; the real 0x080/0x0A0
+// management commands are seen from the SME.
+//
+// (A former native 0x3D1-0x3D8 / 0x3B1-0x3B8 cell+temp decode was removed -
+//  fabricated upstream scheme, matched no real i3 CSC.)
+// ==========================================================================
+bool CANManager::decodeBmwI3(int bus, const CanFrame &msg)
+{
+    uint32_t id  = msg.id;
+    uint8_t  dlc = msg.len;
+
+    // Enumeration reply 0x4A0 (unverified on hardware; kept for the enumerate flow)
+    if (id == 0x4A0 && dlc >= 8) {
         memcpy(unassignedDMC, msg.data, 8);
         unassignedSeen = true;
         Logger::info("CAN: unassigned CSC DMC: %02X %02X %02X %02X %02X %02X %02X %02X",
                      msg.data[0], msg.data[1], msg.data[2], msg.data[3],
                      msg.data[4], msg.data[5], msg.data[6], msg.data[7]);
-        return;
+        return true;
     }
 
-    // ==========================================================================
-    // BMW i3 CSC (BMWI3 variant) - confirmed protocol from SME capture
-    //
-    // Frame ID structure: upper byte = type, lower nibble = module address (0-based)
-    //   0x10N = CSC heartbeat/status (N = module addr)
-    //   0x11N = CSC init/ack
-    //   0x12N = cells 1-3   (LE 16-bit, 1mV/bit, D7=0, D8=CRC)
-    //   0x13N = cells 4-6
-    //   0x14N = cells 7-9
-    //   0x15N = cells 10-12
-    //   0x16N = raw NTC ADC values (3x LE 16-bit thermistors, D7=0, D8=CRC)
-    //   0x17N = status2: D1-D4 = NTC cell temps (val-40 degC); D5 = CSC IC temp
-    //   0x1CN = balance/fault status flags
-    //   0x1DN = additional status flags
-    // ==========================================================================
-    if (v == CSC_VARIANT_BMWI3 &&
-        id >= BMWI3_CELL_BASE && id <= 0x1FF)
-    {
-        int mod_addr = (int)(id & 0x00F);         // lower nibble = module address
-        int type     = (int)(id & 0x1F0) >> 4;   // bits[7:4] = frame type
-        int mod      = mod_addr + 1;              // 1-based slot
-        if (mod < 1 || mod >= I3_MAX_MODS) return;
+    if (id < BMWI3_CELL_BASE || id > 0x1FF) return false;
 
-        // Cell voltage frames: type 0x12-0x15, 3 cells each, LE 16-bit, 1mV/bit
-        if (type >= 0x12 && type <= 0x15 && dlc >= 6) {
-            int sub  = type - 0x12;  // 0=cells1-3, 1=cells4-6, 2=cells7-9, 3=cells10-12
-            int base = sub * 3;
-            for (int c = 0; c < 3; c++) {
-                uint8_t  lo = msg.data[c * 2];
-                uint8_t  hi = msg.data[c * 2 + 1];
-                // The CSC reports a 14-bit voltage; the top 2 bits of the high byte
-                // are flags (bit 7 is set while balancing), so mask with 0x3F for the
-                // voltage. (Previously this used the raw 16-bit value and the <5000
-                // test silently DROPPED any balancing cell - fixed here. The balance
-                // state comes from the 0x10N status frame, not bit 7, which is not a
-                // reliable per-cell indicator on these real-SME modules.)
-                uint16_t mv = (uint16_t)lo | ((uint16_t)(hi & 0x3F) << 8);
-                if (mv > 0 && mv < 5000) {
-                    i3acc[bus][mod].cells[base + c] = mv * 0.001f;
-                }
+    int mod_addr = (int)(id & 0x00F);         // lower nibble = module address
+    int type     = (int)(id & 0x1F0) >> 4;   // bits[7:4] = frame type
+    int mod      = mod_addr + 1;              // 1-based slot
+    if (mod < 1 || mod >= I3_MAX_MODS) return true;
+
+    // Cell voltage frames: type 0x12-0x15, 3 cells each, LE 16-bit, 1mV/bit
+    if (type >= 0x12 && type <= 0x15 && dlc >= 6) {
+        int sub  = type - 0x12;  // 0=cells1-3, 1=cells4-6, 2=cells7-9, 3=cells10-12
+        int base = sub * 3;
+        for (int c = 0; c < 3; c++) {
+            uint8_t  lo = msg.data[c * 2];
+            uint8_t  hi = msg.data[c * 2 + 1];
+            // The CSC reports a 14-bit voltage; the top 2 bits of the high byte
+            // are flags (bit 7 is set while balancing), so mask with 0x3F for the
+            // voltage. (Previously this used the raw 16-bit value and the <5000
+            // test silently DROPPED any balancing cell - fixed here. The balance
+            // state comes from the 0x10N status frame, not bit 7, which is not a
+            // reliable per-cell indicator on these real-SME modules.)
+            uint16_t mv = (uint16_t)lo | ((uint16_t)(hi & 0x3F) << 8);
+            if (mv > 0 && mv < 5000) {
+                i3acc[bus][mod].cells[base + c] = mv * 0.001f;
             }
-            i3acc[bus][mod].framesRx |= (1 << sub);
-            if (i3acc[bus][mod].framesRx == 0x0F) {
-                memcpy(i3data[bus][mod].cellV, i3acc[bus][mod].cells, sizeof(i3acc[bus][mod].cells));
-                i3data[bus][mod].fresh      = true;
-                i3data[bus][mod].lastSeenMs = millis();
-                i3acc[bus][mod].framesRx    = 0;
-            }
-            return;
         }
-
-        // Status2 frame, type 0x17: D1-D4 (data[0..3]) are the module's NTC cell
-        // thermistors, each (value - 40) degC — all read ~ambient when cold-
-        // soaked. D5 (data[4]) is the CSC's own IC/board temperature (self-heats,
-        // varies per module); reading it as the cell temp was the long-standing
-        // "wrong bitfield" bug. Report coolest/warmest of the real NTCs.
-        if (type == 0x17 && dlc >= 4) {
-            int tmin = 127, tmax = -128;
-            for (int i = 0; i < 4; i++) {
-                int t = (int)msg.data[i] - 40;
-                if (t < tmin) tmin = t;
-                if (t > tmax) tmax = t;
-            }
-            i3data[bus][mod].temp[0]    = (float)tmin;   // coolest NTC
-            i3data[bus][mod].temp[1]    = (float)tmax;   // warmest NTC
+        i3acc[bus][mod].framesRx |= (1 << sub);
+        if (i3acc[bus][mod].framesRx == 0x0F) {
+            memcpy(i3data[bus][mod].cellV, i3acc[bus][mod].cells, sizeof(i3acc[bus][mod].cells));
+            i3data[bus][mod].fresh      = true;
             i3data[bus][mod].lastSeenMs = millis();
-            return;
+            i3acc[bus][mod].framesRx    = 0;
         }
-
-        // Raw NTC ADC frame: type 0x16 — store for diagnostics
-        if (type == 0x16 && dlc >= 6) {
-            memcpy(i3data[bus][mod].dmcBytes, msg.data, 6);
-            return;
-        }
-
-        // Heartbeat / status: type 0x10. Per SimpBMS/mbuhansen the module's per-cell
-        // balance bitmask lives here: data[4] = low 8 cells, low nibble of data[5] =
-        // upper 4 cells (12 bits). CONFIRMED on the bench: reads 0xFFF while a module
-        // actively bleeds (target below every cell), 0x000 when idle. This is the
-        // authoritative balance indicator (bit 7 of the cell frames is NOT reliable
-        // on these real-SME modules).
-        if (type == 0x10) {
-            i3data[bus][mod].lastSeenMs = millis();
-            if (dlc >= 6) {
-                i3data[bus][mod].balMask =
-                    (uint16_t)msg.data[4] | ((uint16_t)(msg.data[5] & 0x0F) << 8);
-            }
-            return;
-        }
-
-        return;
+        return true;
     }
 
-    // Mini-E cell voltage frames: 0x0A0-0x15F
-    // Lower nibble = module (1-based), upper nibble = sub-frame type
-    //   0x0N0 = error/balance status
-    //   0x0N2 = cells 0-2
-    //   0x0N3 = cells 3-5
-    //   0x0N4 = cells 6-8
-    //   0x0N5 = cells 9-11
-    if (v == CSC_VARIANT_MINIE &&
-        id >= MINIE_CELL_BASE && id <= MINIE_CELL_MAX)
-    {
+    // Status2 frame, type 0x17: D1-D4 (data[0..3]) are the module's NTC cell
+    // thermistors, each (value - 40) degC — all read ~ambient when cold-
+    // soaked. D5 (data[4]) is the CSC's own IC/board temperature (self-heats,
+    // varies per module); reading it as the cell temp was the long-standing
+    // "wrong bitfield" bug. Report coolest/warmest of the real NTCs.
+    if (type == 0x17 && dlc >= 4) {
+        int tmin = 127, tmax = -128;
+        for (int i = 0; i < 4; i++) {
+            int t = (int)msg.data[i] - 40;
+            if (t < tmin) tmin = t;
+            if (t > tmax) tmax = t;
+        }
+        i3data[bus][mod].temp[0]    = (float)tmin;   // coolest NTC
+        i3data[bus][mod].temp[1]    = (float)tmax;   // warmest NTC
+        i3data[bus][mod].lastSeenMs = millis();
+        return true;
+    }
+
+    // Raw NTC ADC frame: type 0x16 — store for diagnostics
+    if (type == 0x16 && dlc >= 6) {
+        memcpy(i3data[bus][mod].dmcBytes, msg.data, 6);
+        return true;
+    }
+
+    // Heartbeat / status: type 0x10. Per SimpBMS/mbuhansen the module's per-cell
+    // balance bitmask lives here: data[4] = low 8 cells, low nibble of data[5] =
+    // upper 4 cells (12 bits). CONFIRMED on the bench: reads 0xFFF while a module
+    // actively bleeds (target below every cell), 0x000 when idle. This is the
+    // authoritative balance indicator (bit 7 of the cell frames is NOT reliable
+    // on these real-SME modules).
+    if (type == 0x10) {
+        i3data[bus][mod].lastSeenMs = millis();
+        if (dlc >= 6) {
+            i3data[bus][mod].balMask =
+                (uint16_t)msg.data[4] | ((uint16_t)(msg.data[5] & 0x0F) << 8);
+        }
+        return true;
+    }
+
+    return true;   // other in-range i3 frame (0x11/0x1C/0x1D): consumed, not logged
+}
+
+// Mini-E CSC: cells 0x0A0-0x15F, temps 0x170-0x17F.
+// Lower nibble = module (1-based), upper nibble = sub-frame type
+//   0x0N0 = error/balance status
+//   0x0N2 = cells 0-2   0x0N3 = cells 3-5   0x0N4 = cells 6-8   0x0N5 = cells 9-11
+bool CANManager::decodeMiniE(int bus, const CanFrame &msg)
+{
+    uint32_t id  = msg.id;
+    uint8_t  dlc = msg.len;
+
+    if (id >= MINIE_CELL_BASE && id <= MINIE_CELL_MAX) {
         int mod_addr = (int)(id & 0x00F);          // module number 1..8
         int type     = (int)((id & 0x0F0)>>4);     // sub-frame type
         int mod      = mod_addr + 1;
         int sub = -1;
 
-        if (mod < 1 || mod >= I3_MAX_MODS) return;
+        if (mod < 1 || mod >= I3_MAX_MODS) return true;
 
         if (type < 6 && type > 1)
             sub = type-2;    // 0x20>>4-2 = 0
@@ -361,156 +402,165 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
                 i3acc[bus][mod].framesRx    = 0;
             }
         }
-        return;
+        return true;
     }
 
-    // Mini-E temperature frames: 0x170..0x17F
-    if (v == CSC_VARIANT_MINIE &&
-        id >= MINIE_TEMP_BASE && id <= MINIE_TEMP_MAX)
-    {
+    if (id >= MINIE_TEMP_BASE && id <= MINIE_TEMP_MAX) {
         int mod = (int)(id & 0x00F) + 1;
-        if (mod < 1 || mod >= I3_MAX_MODS || dlc < 2) return;
+        if (mod < 1 || mod >= I3_MAX_MODS || dlc < 2) return true;
         i3data[bus][mod].temp[0]    = (float)msg.data[0] - 40.0f;
         i3data[bus][mod].temp[1]    = (float)msg.data[1] - 40.0f;
         i3data[bus][mod].lastSeenMs = millis();
-        return;
+        return true;
     }
 
-    // ==========================================================================
-    // VW CMU (MEB / MQB) - CSC_VARIANT_VW_MEB. Decoders in VWProtocol.h (pure, ported
-    // from Tom de Bree's VWBMSV2). Cells STANDARD 0x1B0-0x1EE; temps/balstat are
-    // EXTENDED. Active balancing is NOT wired (see bms_config.h) - read-only here.
-    // ==========================================================================
-    if (v == CSC_VARIANT_VW_MEB) {
-        int module, sub;
-        if (!msg.extended && vwCellIdToModule(id, module, sub)) {
-            if (module < 1 || module > VW_MAX_MODS) return;
-            if (!vwCellFrameValid(sub, msg.data, dlc)) return;
-            uint16_t mv[4];
-            int n = vwDecodeCells(sub, msg.data, mv);
-            VwCellAcc &acc = vwAcc[bus][module];
-            if (sub == 3) acc.cellMv[12] = mv[0];
-            else for (int c = 0; c < n; c++) acc.cellMv[sub * 4 + c] = mv[c];
+    return false;
+}
+
+// ==========================================================================
+// VW CMU (MEB / MQB) - CSC_VARIANT_VW_MEB. Decoders in VWProtocol.h (pure, ported
+// from Tom de Bree's VWBMSV2). Cells STANDARD 0x1B0-0x1EE; temps/balstat are
+// EXTENDED. Active balancing is NOT wired (see bms_config.h) - read-only here.
+// Non-cell / unknown VW frames return false -> CAN log path.
+// ==========================================================================
+bool CANManager::decodeVW(int bus, const CanFrame &msg)
+{
+    uint32_t id  = msg.id;
+    uint8_t  dlc = msg.len;
+
+    int module, sub;
+    if (!msg.extended && vwCellIdToModule(id, module, sub)) {
+        if (module < 1 || module > VW_MAX_MODS) return true;
+        if (!vwCellFrameValid(sub, msg.data, dlc)) return true;
+        uint16_t mv[4];
+        int n = vwDecodeCells(sub, msg.data, mv);
+        VwCellAcc &acc = vwAcc[bus][module];
+        if (sub == 3) acc.cellMv[12] = mv[0];
+        else for (int c = 0; c < n; c++) acc.cellMv[sub * 4 + c] = mv[c];
+        acc.framesRx |= (1 << sub);
+        acc.subSeen  |= (1 << sub);
+        // Presence: cells 1-8 (sub 0 and 1) both arrived -> publish the module.
+        if (vwPresenceComplete(acc.framesRx)) {
+            int nc = vwCellsFromSubFrames(acc.subSeen);
+            VwSlaveData &d = vwData[bus][module];
+            d.numCells = (uint8_t)nc;
+            for (int c = 0; c < nc && c < VW_CELLS_PER_MOD; c++)
+                d.cellV[c] = acc.cellMv[c] * 0.001f;
+            d.fresh      = true;
+            d.lastSeenMs = millis();
+            acc.framesRx = 0;   // begin a fresh presence window
+        }
+        return true;
+    }
+    if (msg.extended && id >= VW_TEMP1_ID_MIN && id <= VW_TEMP1_ID_MAX) {
+        int m = vwTemp1Module(id);
+        if (m < 1 || m > VW_MAX_MODS) return true;
+        VwTempResult r;
+        if (vwDecodeTemp1(msg.data, dlc, r)) {
+            VwSlaveData &d = vwData[bus][m];
+            for (int t = 0; t < VW_TEMPS_PER_MOD; t++)
+                if (r.state[t] != VW_T_UNCHANGED) d.temp[t] = r.t[t];
+            if (r.hasBalstat) d.balMask = (uint16_t)r.balstat;
+            d.lastSeenMs = millis();
+        }
+        return true;
+    }
+    if (msg.extended && id >= VW_TEMP2_ID_MIN && id <= VW_TEMP2_ID_MAX) {
+        int m = vwTemp2Module(id);
+        if (m < 1 || m > VW_MAX_MODS) return true;
+        VwTempResult r;
+        if (vwDecodeTemp2(msg.data, dlc, r)) {
+            vwData[bus][m].temp[0]    = r.t[0];
+            vwData[bus][m].lastSeenMs = millis();
+        }
+        return true;
+    }
+    if (msg.extended && id >= VW_BALSTAT_ID_MIN && id <= VW_BALSTAT_ID_MAX) {
+        int m = vwBalstatModule(id);
+        if (m < 1 || m > VW_MAX_MODS) return true;
+        uint32_t bs;
+        if (vwDecodeBalstat(msg.data, dlc, bs)) vwData[bus][m].balMask = (uint16_t)bs;
+        return true;
+    }
+    return false;   // not a VW slave frame -> fall through to log
+}
+
+// ==========================================================================
+// Chrysler Pacifica PHEV BPCM - CSC_VARIANT_PACIFICA (RX-only, all STANDARD
+// IDs). Decoders in PacificaProtocol.h. Coolant (0x307) and status (0x150)
+// have no pool fields; they return false -> CAN log (GVRET-snoopable).
+// ==========================================================================
+bool CANManager::decodePacifica(int bus, const CanFrame &msg)
+{
+    if (msg.extended) return false;
+    uint32_t id  = msg.id;
+    uint8_t  dlc = msg.len;
+
+    int module, sub;
+    if (pacCellIdToModule(id, module, sub)) {
+        if (module < 1 || module > PAC_MAX_MODS) return true;
+        uint16_t mv[4];
+        if (pacDecodeCells(msg.data, dlc, mv) == 4) {
+            PacCellAcc &acc = pacAcc[bus][module];
+            for (int c = 0; c < 4; c++) acc.cellMv[sub * 4 + c] = mv[c];
             acc.framesRx |= (1 << sub);
-            acc.subSeen  |= (1 << sub);
-            // Presence: cells 1-8 (sub 0 and 1) both arrived -> publish the module.
-            if (vwPresenceComplete(acc.framesRx)) {
-                int nc = vwCellsFromSubFrames(acc.subSeen);
-                VwSlaveData &d = vwData[bus][module];
-                d.numCells = (uint8_t)nc;
-                for (int c = 0; c < nc && c < VW_CELLS_PER_MOD; c++)
+            if (acc.framesRx == 0x0F) {   // all four sub-frames = 16 cells
+                PacSlaveData &d = pacData[bus][module];
+                for (int c = 0; c < PAC_CELLS_PER_MOD; c++)
                     d.cellV[c] = acc.cellMv[c] * 0.001f;
                 d.fresh      = true;
                 d.lastSeenMs = millis();
-                acc.framesRx = 0;   // begin a fresh presence window
+                acc.framesRx = 0;
             }
-            return;
         }
-        if (msg.extended && id >= VW_TEMP1_ID_MIN && id <= VW_TEMP1_ID_MAX) {
-            int m = vwTemp1Module(id);
-            if (m < 1 || m > VW_MAX_MODS) return;
-            VwTempResult r;
-            if (vwDecodeTemp1(msg.data, dlc, r)) {
-                VwSlaveData &d = vwData[bus][m];
-                for (int t = 0; t < VW_TEMPS_PER_MOD; t++)
-                    if (r.state[t] != VW_T_UNCHANGED) d.temp[t] = r.t[t];
-                if (r.hasBalstat) d.balMask = (uint16_t)r.balstat;
+        return true;
+    }
+    int firstMod = pacTempIdFirstModule(id);
+    if (firstMod) {
+        float t[6];
+        if (pacDecodeTemps(msg.data, dlc, t)) {
+            for (int i = 0; i < 3; i++) {
+                int m = firstMod + i;
+                if (m < 1 || m > PAC_MAX_MODS) continue;
+                pacData[bus][m].temp[0]    = t[2 * i];
+                pacData[bus][m].temp[1]    = t[2 * i + 1];
+                pacData[bus][m].lastSeenMs = millis();
+            }
+        }
+        return true;
+    }
+    return false;   // 0x307 / 0x150 / anything else -> fall through to log
+}
+
+// ==========================================================================
+// Fiat 500e (1st gen) internal CSC bus - CSC_VARIANT_FIAT500E. UDS/ISO-TP;
+// reassembler + cell decode in Fiat500eProtocol.h. Cells only for now; temps
+// and balance are not yet identified on the wire (scaffold for Peterson).
+// ==========================================================================
+bool CANManager::decodeFiat500e(int bus, const CanFrame &msg)
+{
+    if (msg.extended) return false;
+    uint32_t id  = msg.id;
+    uint8_t  dlc = msg.len;
+
+    int mod0 = fiatCscIdToModule(id);
+    if (mod0 >= 0) {
+        int addr = mod0 + 1;                       // 1-based module for staging/pool
+        FiatIsoTp &tp = fiatTp[bus][addr];
+        if (fiatIsoTpFeed(tp, msg.data, dlc)) {    // true once a message is complete
+            uint16_t mv[FIAT_MAX_CELLS_PER_MOD];
+            int n = fiatDecodeCells(tp.buf, tp.len, mod0, mv, FIAT_MAX_CELLS_PER_MOD);
+            if (n > 0) {
+                Fiat500eSlaveData &d = fiatData[bus][addr];
+                d.numCells = (uint8_t)n;
+                for (int c = 0; c < n; c++) d.cellV[c] = mv[c] * 0.001f;
+                d.fresh      = true;
                 d.lastSeenMs = millis();
             }
-            return;
         }
-        if (msg.extended && id >= VW_TEMP2_ID_MIN && id <= VW_TEMP2_ID_MAX) {
-            int m = vwTemp2Module(id);
-            if (m < 1 || m > VW_MAX_MODS) return;
-            VwTempResult r;
-            if (vwDecodeTemp2(msg.data, dlc, r)) {
-                vwData[bus][m].temp[0]    = r.t[0];
-                vwData[bus][m].lastSeenMs = millis();
-            }
-            return;
-        }
-        if (msg.extended && id >= VW_BALSTAT_ID_MIN && id <= VW_BALSTAT_ID_MAX) {
-            int m = vwBalstatModule(id);
-            if (m < 1 || m > VW_MAX_MODS) return;
-            uint32_t bs;
-            if (vwDecodeBalstat(msg.data, dlc, bs)) vwData[bus][m].balMask = (uint16_t)bs;
-            return;
-        }
-        // not a VW slave frame: fall through to the external-device / log path
+        return true;
     }
-
-    // ==========================================================================
-    // Chrysler Pacifica PHEV BPCM - CSC_VARIANT_PACIFICA (RX-only, all STANDARD
-    // IDs). Decoders in PacificaProtocol.h. Coolant (0x307) and status (0x150)
-    // have no pool fields; they fall through to the CAN log (GVRET-snoopable).
-    // ==========================================================================
-    if (v == CSC_VARIANT_PACIFICA && !msg.extended) {
-        int module, sub;
-        if (pacCellIdToModule(id, module, sub)) {
-            if (module < 1 || module > PAC_MAX_MODS) return;
-            uint16_t mv[4];
-            if (pacDecodeCells(msg.data, dlc, mv) == 4) {
-                PacCellAcc &acc = pacAcc[bus][module];
-                for (int c = 0; c < 4; c++) acc.cellMv[sub * 4 + c] = mv[c];
-                acc.framesRx |= (1 << sub);
-                if (acc.framesRx == 0x0F) {   // all four sub-frames = 16 cells
-                    PacSlaveData &d = pacData[bus][module];
-                    for (int c = 0; c < PAC_CELLS_PER_MOD; c++)
-                        d.cellV[c] = acc.cellMv[c] * 0.001f;
-                    d.fresh      = true;
-                    d.lastSeenMs = millis();
-                    acc.framesRx = 0;
-                }
-            }
-            return;
-        }
-        int firstMod = pacTempIdFirstModule(id);
-        if (firstMod) {
-            float t[6];
-            if (pacDecodeTemps(msg.data, dlc, t)) {
-                for (int i = 0; i < 3; i++) {
-                    int m = firstMod + i;
-                    if (m < 1 || m > PAC_MAX_MODS) continue;
-                    pacData[bus][m].temp[0]    = t[2 * i];
-                    pacData[bus][m].temp[1]    = t[2 * i + 1];
-                    pacData[bus][m].lastSeenMs = millis();
-                }
-            }
-            return;
-        }
-        // 0x307 / 0x150 (and anything else): fall through to the log path below.
-    }
-
-    // ==========================================================================
-    // Fiat 500e (1st gen) internal CSC bus - CSC_VARIANT_FIAT500E. UDS/ISO-TP;
-    // reassembler + cell decode in Fiat500eProtocol.h. Cells only for now; temps
-    // and balance are not yet identified on the wire (scaffold for Peterson).
-    // ==========================================================================
-    if (v == CSC_VARIANT_FIAT500E && !msg.extended) {
-        int mod0 = fiatCscIdToModule(id);
-        if (mod0 >= 0) {
-            int addr = mod0 + 1;                       // 1-based module for staging/pool
-            FiatIsoTp &tp = fiatTp[bus][addr];
-            if (fiatIsoTpFeed(tp, msg.data, dlc)) {    // true once a message is complete
-                uint16_t mv[FIAT_MAX_CELLS_PER_MOD];
-                int n = fiatDecodeCells(tp.buf, tp.len, mod0, mv, FIAT_MAX_CELLS_PER_MOD);
-                if (n > 0) {
-                    Fiat500eSlaveData &d = fiatData[bus][addr];
-                    d.numCells = (uint8_t)n;
-                    for (int c = 0; c < n; c++) d.cellV[c] = mv[c] * 0.001f;
-                    d.fresh      = true;
-                    d.lastSeenMs = millis();
-                }
-            }
-            return;
-        }
-        // request / other (even) IDs: fall through to the log path (GVRET-snoopable)
-    }
-
-    // Any frame outside the CSC range means an external device (inverter/charger)
-    // is present that will ACK our Victron summary frames.
-    if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
-    wifiLogCAN((uint8_t)bus, id, (uint8_t *)msg.data, dlc);
+    return false;   // request / other (even) IDs -> fall through to log
 }
 
 bool  CANManager::getChargerActive() const {

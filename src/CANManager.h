@@ -127,6 +127,12 @@ public:
     // frame arrived on, stamped onto the (bus, addr) module identity.
     void processRxFrame(int bus, const CanFrame &msg);
 
+    // (Re)select the per-bus CSC decoder from settings.busVariant[bus]. Call
+    // after any change to that setting (boot load/migrate, serial, web). The
+    // RX task reads the resulting pointer live; see CANManager.cpp for why the
+    // swap needs no lock.
+    void bindBusVariant(int bus);
+
     // Charger/inverter heartbeat
     bool  getChargerActive() const;
     float getCanCurrentA()   const;
@@ -226,6 +232,21 @@ private:
 
     // CANopen SDO server (node 5) for the evj55 dashboard
     SdoServer sdoServer;
+
+    // Per-variant CSC decode. Each returns true if it consumed the frame (so
+    // the dispatcher stops); false lets the frame fall through to the CAN log
+    // path (variants with non-cell traffic, e.g. VW/Pacifica/Fiat). The bound
+    // decoder is the single source of truth for "what this bus speaks", so
+    // these never re-check busVariant themselves.
+    bool decodeBmwI3(int bus, const CanFrame &msg);
+    bool decodeMiniE(int bus, const CanFrame &msg);
+    bool decodeVW(int bus, const CanFrame &msg);
+    bool decodePacifica(int bus, const CanFrame &msg);
+    bool decodeFiat500e(int bus, const CanFrame &msg);
+
+    // One decoder bound per bus by bindBusVariant(); nullptr = CSC none.
+    typedef bool (CANManager::*CscDecoder)(int, const CanFrame &);
+    CscDecoder busDecoder[MAX_CAN_BUSES];
 
     static void rxTaskFn(void *param);
 };

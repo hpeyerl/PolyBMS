@@ -49,5 +49,4 @@ listening to an intact pack. No special GPIO.
 
 Clean reimplementation from the wire protocol Peterson (github **peperast**,
 `Fiat500E_BMS_reverseEng`) reverse-engineered - not a copy of his sketch.
-Decoders in `Fiat500eProtocol.h`. License: his repo is currently all-rights-
-reserved; use pending a grant. **Untested here.**
+Decoders in `Fiat500eProtocol.h`. His repo is MIT-licensed. **Untested here.**

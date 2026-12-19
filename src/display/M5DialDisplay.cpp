@@ -7,6 +7,7 @@
 #if defined(HAS_DISPLAY)
 
 #include "M5DialDisplay.h"
+#include "Screenshot.h"
 #include "Logger.h"
 #include <M5Unified.h>
 #include <lvgl.h>
@@ -112,6 +113,9 @@ void M5DialDisplay::tick()
 
     ui_.serviceDirty();
     lv_task_handler();
+
+    // Capture a screenshot if the web handler asked for one (LVGL-safe here).
+    screenshotService();
 }
 
 void M5DialDisplay::showStartup(const char *msg) { ui_.showStartup(msg); }
