@@ -76,10 +76,15 @@ Settings - pack topology, thresholds, connectivity, per-bus CSC variant:
 
 ### M5 Dial
 
-LVGL UI - pack summary, per-module cells, settings. _(pending; flash the
-`m5dial` build.)_
+LVGL UI - pack summary, per-module cells (one page per module, encoder to
+scroll; balancing cells in cyan), settings. Captured from the device with
+`GET /screenshot.bmp`; the pack is simulated data (8 x 12S modules, 96S).
 
-![Dial pack summary](docs/images/dial-pack.png)
+<p>
+  <img src="docs/images/dial-pack.png" alt="Dial pack summary: 359.2 V, SoC 75%, cell low/high/delta, temperature, module count" width="240">
+  <img src="docs/images/dial-module.png" alt="Dial module page: 12 cell voltages, two balancing cells highlighted, two temperatures" width="240">
+  <img src="docs/images/dial-settings.png" alt="Dial settings page: pack topology, OV/UV thresholds, balance settings" width="240">
+</p>
 
 ## Build
 
