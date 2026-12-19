@@ -87,10 +87,17 @@ jobs:
 
   # Republish the Pages site so the web flasher serves the new images from
   # its own origin (see pages.yml for why release URLs can't be used).
+  # Dispatched on main rather than called from here: this run's ref is the
+  # tag, and the github-pages environment only accepts deploys from main
+  # ("Tag v0.1.1 is not allowed to deploy to github-pages"). workflow_dispatch
+  # is one of the events GITHUB_TOKEN is allowed to trigger.
   pages:
     needs: release
+    runs-on: ubuntu-latest
     permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
+      actions: write
+    steps:
+      - name: Trigger Pages deploy on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "${{ github.repository }}" --ref main

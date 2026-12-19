@@ -8,16 +8,15 @@ name: Deploy docs + web flasher (GitHub Pages)
 #
 # Needs Settings -> Pages -> Source = "GitHub Actions" (one-time).
 #
-# Runs on docs changes, by hand, and after every release (called from
-# release-flasher.yml: a release made with GITHUB_TOKEN does not fire the
-# `release` event for other workflows).
+# Runs on docs changes, by hand, and after every release (dispatched on main
+# by release-flasher.yml: a release made with GITHUB_TOKEN does not fire the
+# `release` event, and the github-pages environment rejects deploys from tags).
 
 on:
   push:
     branches: [main]
     paths: ['docs/**', '.github/workflows/pages.yml']
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
