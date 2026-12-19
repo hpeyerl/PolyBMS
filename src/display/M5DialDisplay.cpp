@@ -9,8 +9,11 @@
 #include "M5DialDisplay.h"
 #include "Screenshot.h"
 #include "Logger.h"
+#include "bms_config.h"     // EEPROMSettings / settingsSave (WiFi long-press)
 #include <M5Unified.h>
 #include <lvgl.h>
+
+extern EEPROMSettings settings;
 
 // ---- Encoder pins (M5 Dial) ----
 #define ENC_A_PIN    40
@@ -103,8 +106,25 @@ void M5DialDisplay::tick()
     if (btn && !btnPrev_) {
         btnDownMs_ = now;
     } else if (!btn && btnPrev_) {
-        if (now - btnDownMs_ < BTN_LONG_MS) ui_.homePage();
-        // long-press reserved (WiFi toggle) - not wired yet
+        if (now - btnDownMs_ < BTN_LONG_MS) {
+            ui_.homePage();                 // short press -> pack page
+        } else {
+            // Long press -> toggle WiFi-at-boot, save, and reboot to apply
+            // (WiFiManager has begin() but no stop, so a restart is how the
+            // console's WIFI= command applies it too). The pack page advertises
+            // this as "Hold=WiFi toggle".
+            settings.wifiEnabled = settings.wifiEnabled ? 0 : 1;
+            settingsSave(settings);
+            const char *msg = settings.wifiEnabled ? "WiFi ON\nrebooting" : "WiFi OFF\nrebooting";
+            M5.Display.fillScreen(TFT_BLACK);
+            M5.Display.setTextColor(TFT_WHITE);
+            M5.Display.setTextDatum(middle_center);
+            M5.Display.drawString(settings.wifiEnabled ? "WiFi ON" : "WiFi OFF", 120, 110);
+            M5.Display.drawString("rebooting...", 120, 140);
+            Logger::console("Dial: %s", msg);
+            delay(900);
+            esp_restart();
+        }
     }
     btnPrev_ = btn;
 

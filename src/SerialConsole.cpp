@@ -266,11 +266,21 @@ void SerialConsole::handleConfigCmd()
     int i = 0;
     while (cmdBuffer[i] != '=' && i < ptrBuffer) cmdString.concat((char)(cmdBuffer[i++]));
     i++;  // skip =
+    cmdString.toUpperCase();
+
+    // Value-less commands: accept the bare word (e.g. "REBOOT", not just
+    // "REBOOT=1"). Handle before the KEY=value check below, which would
+    // otherwise reject them with "Format: KEY=value".
+    if (cmdString == "REBOOT") {
+        Logger::console("Rebooting...");
+        delay(200);
+        esp_restart();
+    }
+
     if (i >= ptrBuffer) { Logger::console("Format: KEY=value"); return; }
 
     newValue = strtol((char *)(cmdBuffer + i), NULL, 0);
     newFloat = strtof((char *)(cmdBuffer + i), NULL);
-    cmdString.toUpperCase();
 
     if (cmdString == "NUMSERIES") {
         if (newValue >= 1 && newValue <= 20) {
@@ -352,11 +362,6 @@ void SerialConsole::handleConfigCmd()
             needSave = true;
             Logger::console("Ignore temps below: %.1fC", newFloat);
         } else Logger::console("Invalid (-100 to 0)");
-    }
-    else if (cmdString == "REBOOT") {
-        Logger::console("Rebooting...");
-        delay(200);
-        esp_restart();
     }
     else if (cmdString == "WIFIMODE") {
         String val = String((char *)(cmdBuffer + i));

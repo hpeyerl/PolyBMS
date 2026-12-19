@@ -12,16 +12,19 @@
 #include <string.h>
 
 // ---- GVRET command bytes SavvyCAN sends to us (F1 <cmd> [args]) ----
-#define GV_BUILD_FRAME   0x00
-#define GV_TIME_SYNC     0x01
-#define GV_GET_PARAMS    0x06
-#define GV_GET_DEVINFO   0x07
-#define GV_KEEPALIVE     0x09   // comm-validation ping; MUST be echoed
-#define GV_GET_NUMBUSES  0x0C
-#define GV_GET_EXTBUSES  0x0D
-#define GV_SET_DIGOUT    0x04   // 1-byte payload (ignored)
-#define GV_SET_SWMODE    0x08   // 1-byte payload (ignored)
-#define GV_SET_SYSTYPE   0x0A   // 1-byte payload (ignored)
+#define GV_BUILD_FRAME    0x00
+#define GV_TIME_SYNC      0x01
+#define GV_SET_DIGOUT     0x04   // 1-byte payload (ignored)
+#define GV_SETUP_CANBUS   0x05   // baud0[4] baud1[4] 00  (9 payload bytes)
+#define GV_GET_PARAMS     0x06
+#define GV_GET_DEVINFO    0x07
+#define GV_SET_SWMODE     0x08   // 1-byte payload (ignored)
+#define GV_KEEPALIVE      0x09   // comm-validation ping; MUST be echoed
+#define GV_SET_SYSTYPE    0x0A   // 1-byte payload (ignored)
+#define GV_GET_NUMBUSES   0x0C
+#define GV_GET_EXTBUSES   0x0D
+#define GV_SET_EXTBUSES   0x0E   // 12 payload bytes + 00  (13 total)
+#define GV_BUILD_FRAME_FD 0x14   // FD outbound frame: same header, len & 0x7F
 
 void GvretServer::begin()
 {
@@ -107,12 +110,19 @@ void GvretServer::handleByte(uint8_t b)
     case RX_SKIP:
         if (--rxSkip_ <= 0) rxState_ = RX_IDLE;
         break;
-    case RX_FRAME_HDR:                        // outbound BUILD_CAN_FRAME: id[4]+lenbyte
+    case RX_FRAME_HDR:
+        // Inbound (PC->device) BUILD_CAN_FRAME from SavvyCAN's piSendFrame():
+        //   F1 00 id[4] bus[1] len[1] data[len] 00
+        // so the 6-byte header is id[4], bus, len - NOT id[4]+len. (The earlier
+        // 5-byte read took the bus byte as the length, which for bus 0 gave DLC
+        // 0 and then re-parsed len/data/terminator as fresh F1 commands.) We are
+        // a listen-only snoop, so the frame is dropped; we only consume it to
+        // stay in sync. Skip the data plus the trailing terminator byte.
         rxHdr_[rxHdrPos_++] = b;
-        if (rxHdrPos_ >= 5) {
-            rxFrameDlc_ = rxHdr_[4] & 0x0F;
-            if (rxFrameDlc_ > 0) { rxState_ = RX_FRAME_DATA; rxSkip_ = rxFrameDlc_; }
-            else                   rxState_ = RX_IDLE;      // (frame discarded; RO snoop)
+        if (rxHdrPos_ >= 6) {
+            int len  = rxHdr_[5] & (rxFrameFd_ ? 0x7F : 0x0F);
+            rxSkip_  = len + 1;            // data bytes + trailing 0x00
+            rxState_ = RX_FRAME_DATA;
         }
         break;
     case RX_FRAME_DATA:
@@ -175,14 +185,28 @@ void GvretServer::dispatch(uint8_t cmd)
         rxState_ = RX_IDLE;
         break;
     }
-    case GV_BUILD_FRAME:              // outbound frame from SavvyCAN: parse to stay in sync
-        rxHdrPos_ = 0;
-        rxState_  = RX_FRAME_HDR;
+    case GV_BUILD_FRAME:             // inbound frame from SavvyCAN: parse to stay in sync
+        rxFrameFd_ = false;
+        rxHdrPos_  = 0;
+        rxState_   = RX_FRAME_HDR;
+        break;
+    case GV_BUILD_FRAME_FD:          // inbound FD frame: same header, len masked 0x7F
+        rxFrameFd_ = true;
+        rxHdrPos_  = 0;
+        rxState_   = RX_FRAME_HDR;
         break;
     case GV_SET_DIGOUT:
     case GV_SET_SWMODE:
     case GV_SET_SYSTYPE:
         rxSkip_  = 1;
+        rxState_ = RX_SKIP;
+        break;
+    case GV_SETUP_CANBUS:            // baud0[4] baud1[4] 00
+        rxSkip_  = 9;
+        rxState_ = RX_SKIP;
+        break;
+    case GV_SET_EXTBUSES:            // 12 bytes + trailing 00
+        rxSkip_  = 13;
         rxState_ = RX_SKIP;
         break;
     default:                         // unknown: best-effort resync

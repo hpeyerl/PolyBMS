@@ -57,7 +57,7 @@ private:
     enum RxState { RX_IDLE, RX_CMD, RX_SKIP, RX_FRAME_HDR, RX_FRAME_DATA };
     RxState rxState_ = RX_IDLE;
     int     rxSkip_  = 0;         // bytes left to discard for the current command
-    int     rxFrameDlc_ = 0;      // DLC captured from an outbound BUILD_CAN_FRAME
+    bool    rxFrameFd_ = false;   // current inbound BUILD_CAN_FRAME is the FD variant
     uint8_t rxHdr_[8];
     int     rxHdrPos_ = 0;
 

@@ -10,21 +10,39 @@
 #include <stdlib.h>
 #include <string.h>
 
-static volatile bool s_req   = false;   // set by web task, cleared by service()
-static volatile bool s_ready = false;
-static uint8_t      *s_bmp   = nullptr; // full BMP (header + pixels)
-static size_t        s_len   = 0;
+static volatile bool s_req     = false; // set by web task, cleared by service()
+static volatile bool s_ready   = false;
+static volatile bool s_sending = false; // a transfer is streaming from s_bmp
+static uint8_t      *s_bmp     = nullptr; // full BMP (header + pixels)
+static size_t        s_len     = 0;
 
-void screenshotRequest() { s_ready = false; s_req = true; }
-bool screenshotReady()   { return s_ready; }
-
-const uint8_t *screenshotData(size_t *len)
+void screenshotRequest()
 {
-    if (len) *len = s_len;
-    return s_ready ? s_bmp : nullptr;
+    if (s_sending) return;      // don't disturb an in-flight transfer
+    s_ready = false;
+    s_req   = true;
 }
 
-void screenshotConsume() { s_ready = false; }
+bool screenshotReady() { return s_ready; }
+
+const uint8_t *screenshotBeginSend(size_t *len)
+{
+    if (!s_ready || s_sending || !s_bmp) return nullptr;
+    s_sending = true;           // blocks screenshotService() from freeing it
+    if (len) *len = s_len;
+    return s_bmp;
+}
+
+void screenshotEndSend()
+{
+    // Transfer finished (or the client dropped): release the buffer now so the
+    // heap is returned immediately. On the PSRAM-less Dial, holding ~115 KB of
+    // internal RAM any longer starves AsyncTCP/lwIP.
+    if (s_bmp) { free(s_bmp); s_bmp = nullptr; }
+    s_len     = 0;
+    s_ready   = false;
+    s_sending = false;
+}
 
 #if LV_USE_SNAPSHOT
 
@@ -39,11 +57,15 @@ static const uint32_t kHdr = 14 + 40 + 12;   // = 66, pixel data starts here
 
 void screenshotService()
 {
+    if (s_sending) return;      // never free/realloc under a live transfer
     if (!s_req) return;
     s_req = false;
 
     lv_obj_t *scr = lv_scr_act();
     if (!scr) return;
+
+    // Drop any prior capture that was never sent before taking a new one.
+    if (s_bmp) { free(s_bmp); s_bmp = nullptr; s_len = 0; s_ready = false; }
 
     uint32_t need = lv_snapshot_buf_size_needed(scr, LV_IMG_CF_TRUE_COLOR);
     if (need == 0) { Logger::error("screenshot: zero buffer size"); return; }
@@ -85,8 +107,7 @@ void screenshotService()
     putLE32(bmp + 58, 0x07E0);             // green
     putLE32(bmp + 62, 0x001F);             // blue
 
-    if (s_bmp) free(s_bmp);
-    s_bmp   = bmp;
+    s_bmp   = bmp;          // prior buffer already freed at the top
     s_len   = total;
     s_ready = true;
     Logger::info("screenshot: %ux%u, %u bytes", w, h, (unsigned)total);

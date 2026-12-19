@@ -611,17 +611,27 @@ bool WiFiManager::begin()
 #if defined(HAS_DISPLAY)
     // --- GET /screenshot.bmp (display-bearing boards) ---
     // First hit requests a capture and returns 503; once the display loop has
-    // taken the snapshot, a repeat hit serves the BMP and consumes it. Poll in
-    // a short retry loop; navigate the UI between captures to grab each page.
+    // taken the snapshot, a repeat hit streams the BMP. The image is sent with a
+    // chunked response (small per-chunk copies, no second full-size buffer) and
+    // freed in onDisconnect, so ~115 KB of internal RAM is held only while the
+    // transfer is live - the PSRAM-less Dial starves its TCP stack otherwise. A
+    // capture never runs while a transfer is in flight, so the buffer is never
+    // freed under a response still sending. Poll in a short retry loop; navigate
+    // the UI between captures to grab each page.
     server->on("/screenshot.bmp", HTTP_GET, [](AsyncWebServerRequest *req) {
         size_t len = 0;
-        const uint8_t *bmp = screenshotData(&len);
+        const uint8_t *bmp = screenshotBeginSend(&len);
         if (bmp && len) {
-            AsyncWebServerResponse *resp =
-                req->beginResponse_P(200, "image/bmp", bmp, len);
+            AsyncWebServerResponse *resp = req->beginChunkedResponse("image/bmp",
+                [bmp, len](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+                    size_t remaining = (index < len) ? (len - index) : 0;
+                    size_t n = remaining < maxLen ? remaining : maxLen;
+                    if (n) memcpy(buffer, bmp + index, n);
+                    return n;   // 0 => response complete
+                });
             resp->addHeader("Cache-Control", "no-store");
+            req->onDisconnect([]() { screenshotEndSend(); });
             req->send(resp);
-            screenshotConsume();
         } else {
             screenshotRequest();
             req->send(503, "text/plain", "capturing - retry\n");
