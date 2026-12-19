@@ -345,7 +345,10 @@ void BmsLvglUi::buildSettingsPage()
 
     lv_obj_t *lbl = lv_label_create(scr);
     lv_obj_add_style(lbl, &styleSmall, 0);
-    lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 20, 30);
+    // Centered, not top-left: on the round panel a left edge at x=20 falls
+    // outside the circle on the narrow top rows (clipped "PolyBMS" -> "lyBMS").
+    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(lbl, LV_ALIGN_TOP_MID, 0, 30);
     lv_label_set_text(lbl, "Settings\n...");
     lv_obj_set_style_text_line_space(lbl, 5, 0);
     settPage.textLabel = lbl;
