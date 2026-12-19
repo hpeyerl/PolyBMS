@@ -1,0 +1,60 @@
+name: Deploy docs + web flasher (GitHub Pages)
+
+# Publishes docs/ to GitHub Pages with the latest release's factory images
+# copied into docs/flasher/firmware/. The flasher must load firmware from the
+# same origin as the page: GitHub release downloads (github.com -> 302 ->
+# release-assets.githubusercontent.com) send no CORS headers, so a browser
+# fetch of them from *.github.io fails with "Failed to fetch".
+#
+# Needs Settings -> Pages -> Source = "GitHub Actions" (one-time).
+#
+# Runs on docs changes, by hand, and after every release (called from
+# release-flasher.yml: a release made with GITHUB_TOKEN does not fire the
+# `release` event for other workflows).
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest release firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p docs/flasher/firmware
+          gh release download --repo "${{ github.repository }}" \
+            --pattern '*-factory.bin' --dir docs/flasher/firmware
+          ls -l docs/flasher/firmware
+          # every manifest must point at a file we are about to publish
+          for m in docs/flasher/manifest-*.json; do
+            for p in $(grep -o '"path": *"[^"]*"' "$m" | sed 's/.*"\([^"]*\)"$/\1/'); do
+              test -f "docs/flasher/$p" || { echo "::error::$m -> $p missing"; exit 1; }
+            done
+          done
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
