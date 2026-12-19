@@ -1,5 +1,7 @@
 # PolyBMS
 
+<p align="center"><img src="docs/polybms-logo.svg" alt="PolyBMS logo: a green parrot with a red-to-green charge-bar wing, perched on an 18650 cell" width="160"></p>
+
 > <sub>**A note on authorship.** Large parts of PolyBMS were drafted with Claude (Anthropic) under close human direction, and are being reviewed and bench-tested by a developer with a background in embedded/EV firmware. That review is ongoing - not everything has been gone over yet, and it is not a formal audit or a safety certification. This is a battery-management system: read the code, understand it, and validate it on the bench before connecting it to a pack you care about.</sub>
 
 A modular battery management system for second-life EV/ESS packs - **many slave
@@ -124,6 +126,15 @@ PolyBMS merges and builds on earlier work:
   reimplementation from the wire protocol. Cells-only scaffold, unconfirmed.
 - **bmw-i3-bms-tcan485** - hpeyerl. Multi-bus CAN acquisition, the compile-time
   board table, and the CANopen SDO server.
+
+## Logo
+
+The parrot ("Polly") is the PolyBMS mark; its wing doubles as a charge gauge.
+Files are in [`docs/`](docs/):
+
+- `polybms-logo.svg` / `.png` - full-colour logo (parrot on an 18650)
+- `polybms-logo-mono.svg` / `.png` - one colour, transparent background, for PCB silkscreen or engraving
+- `polybms-mark.svg` / `.png` - compact parrot-only mark for favicons and small sizes
 
 ## License
 

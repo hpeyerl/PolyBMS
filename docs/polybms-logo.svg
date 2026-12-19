@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 72 164 220" width="328" height="440">
+  <title>PolyBMS</title>
+  <path d="M168 200 Q150 240 146 282 L164 282 Q172 242 188 206 Z" fill="#0F6E56"/>
+  <ellipse cx="182" cy="168" rx="30" ry="44" fill="#1D9E75"/>
+  <rect x="160" y="140" width="44" height="12" rx="6" fill="#97C459"/>
+  <rect x="160" y="156" width="44" height="12" rx="6" fill="#FAC775"/>
+  <rect x="160" y="172" width="44" height="12" rx="6" fill="#EF9F27"/>
+  <rect x="160" y="188" width="44" height="12" rx="6" fill="#E24B4A"/>
+  <circle cx="190" cy="110" r="28" fill="#1D9E75"/>
+  <path d="M214 98 Q242 100 238 130 Q231 117 216 119 Z" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5"/>
+  <circle cx="198" cy="104" r="7.5" fill="#FFFFFF"/>
+  <circle cx="200" cy="104" r="3.8" fill="#2C2C2A"/>
+  <rect x="172" y="206" width="6" height="14" rx="2" fill="#5F5E5A"/>
+  <rect x="190" y="206" width="6" height="14" rx="2" fill="#5F5E5A"/>
+  <ellipse cx="117" cy="236" rx="7" ry="18" fill="#185FA5"/>
+  <rect x="117" y="218" width="130" height="36" fill="#185FA5"/>
+  <path d="M112 223 L247 223 L247 228 L110.5 228 Q110.8 225 112 223 Z" fill="#378ADD"/>
+  <ellipse cx="247" cy="236" rx="7" ry="18" fill="#D3D1C7"/>
+  <ellipse cx="247" cy="236" rx="5.5" ry="14" fill="#F1EFE8"/>
+  <ellipse cx="247" cy="236" rx="3.5" ry="9" fill="#B4B2A9"/>
+  <rect x="247" y="227" width="3" height="18" fill="#B4B2A9"/>
+  <ellipse cx="250" cy="236" rx="3.5" ry="9" fill="#D3D1C7" stroke="#888780" stroke-width="0.5"/>
+  <path d="M224 236 h10 M229 231 v10" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 72 164 220" width="328" height="440">
+  <title>PolyBMS (one colour)</title>
+  <defs>
+    <mask id="m" maskUnits="userSpaceOnUse" x="100" y="72" width="164" height="220">
+      <g fill="#FFF">
+        <path d="M168 200 Q150 240 146 282 L164 282 Q172 242 188 206 Z"/>
+        <ellipse cx="182" cy="168" rx="30" ry="44"/>
+        <circle cx="190" cy="110" r="28"/>
+        <rect x="172" y="206" width="6" height="14" rx="2"/>
+        <rect x="190" y="206" width="6" height="14" rx="2"/>
+        <rect x="247" y="227" width="3" height="18"/>
+        <ellipse cx="250" cy="236" rx="3.5" ry="9"/>
+      </g>
+      <path d="M117 218 H247 A7 18 0 0 1 247 254 H117 A7 18 0 0 1 117 218 Z" fill="#FFF" stroke="#000" stroke-width="2.5"/>
+      <g fill="#FFF">
+        <rect x="247" y="227" width="3" height="18"/>
+        <ellipse cx="250" cy="236" rx="3.5" ry="9"/>
+      </g>
+      <g fill="none" stroke="#000" stroke-width="2.5">
+        <rect x="160" y="140" width="44" height="12" rx="6"/>
+        <rect x="160" y="156" width="44" height="12" rx="6"/>
+        <rect x="160" y="172" width="44" height="12" rx="6"/>
+        <rect x="160" y="188" width="44" height="12" rx="6"/>
+        <ellipse cx="247" cy="236" rx="5.5" ry="14"/>
+        <path d="M224 236 h10 M229 231 v10" stroke-linecap="round"/>
+      </g>
+      <path d="M214 98 Q242 100 238 130 Q231 117 216 119 Z" fill="#FFF" stroke="#000" stroke-width="2.5"/>
+      <circle cx="198" cy="104" r="7.5" fill="#000"/>
+      <circle cx="200" cy="104" r="3.8" fill="#FFF"/>
+    </mask>
+  </defs>
+  <rect x="100" y="72" width="164" height="220" fill="#000" mask="url(#m)"/>
+</svg>

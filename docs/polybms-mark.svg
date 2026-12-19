@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="393 56 236 236" width="256" height="256">
+  <title>PolyBMS mark</title>
+  <path d="M488 212 Q472 246 480 282 L500 282 Q510 246 510 212 Z" fill="#0F6E56"/>
+  <ellipse cx="498" cy="170" rx="38" ry="52" fill="#1D9E75"/>
+  <rect x="470" y="134" width="54" height="15" rx="7.5" fill="#97C459"/>
+  <rect x="470" y="154" width="54" height="15" rx="7.5" fill="#FAC775"/>
+  <rect x="470" y="174" width="54" height="15" rx="7.5" fill="#EF9F27"/>
+  <rect x="470" y="194" width="54" height="15" rx="7.5" fill="#E24B4A"/>
+  <circle cx="506" cy="98" r="32" fill="#1D9E75"/>
+  <path d="M534 85 Q566 87 562 121 Q554 106 537 108 Z" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5"/>
+  <circle cx="516" cy="92" r="8.5" fill="#FFFFFF"/>
+  <circle cx="518" cy="92" r="4.2" fill="#2C2C2A"/>
+  <rect x="488" y="220" width="7" height="14" rx="2" fill="#5F5E5A"/>
+  <rect x="506" y="220" width="7" height="14" rx="2" fill="#5F5E5A"/>
+</svg>
