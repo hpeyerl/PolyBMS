@@ -125,7 +125,7 @@ void BmsLvglUi::refreshLiveHandles()
 {
     numLive_ = 0;
     int n = bms.getPoolCount();
-    for (int h = 0; h < n && numLive_ < BMSUI_MAX_LIVE; h++) {
+    for (int h = 1; h <= n && numLive_ < BMSUI_MAX_LIVE; h++) {
         if (bms.getModule(h).isExisting())
             liveHandles_[numLive_++] = h;
     }
