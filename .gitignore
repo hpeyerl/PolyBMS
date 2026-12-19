@@ -3,3 +3,6 @@
 src/secrets.h
 *.bin
 *.elf
+
+# web flasher images: copied in by .github/workflows/pages.yml, never committed
+docs/flasher/firmware/

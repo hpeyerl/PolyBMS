@@ -5,7 +5,7 @@
     {
       "chipFamily": "ESP32",
       "parts": [
-        { "path": "https://github.com/hpeyerl/PolyBMS/releases/latest/download/polybms-t_can485-factory.bin", "offset": 0 }
+        { "path": "firmware/polybms-t_can485-factory.bin", "offset": 0 }
       ]
     }
   ]
