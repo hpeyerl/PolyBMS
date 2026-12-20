@@ -47,11 +47,10 @@ static struct {
 static struct {
     lv_obj_t *screen;
     lv_obj_t *titleLabel;
-    lv_obj_t *bar[MAX_CELLS_DISPLAY];
     lv_obj_t *cellLabel[MAX_CELLS_DISPLAY];
     lv_obj_t *cellValLabel[MAX_CELLS_DISPLAY];
     lv_obj_t *tempLabel;
-    lv_obj_t *faultBadge;
+    lv_obj_t *faultBadge;   // retired (folded into navLabel); kept for ABI clarity
     lv_obj_t *navLabel;
 } modPage;
 
@@ -274,63 +273,82 @@ void BmsLvglUi::buildModulePage()
 
     lv_obj_t *tl = lv_label_create(scr);
     lv_obj_add_style(tl, &styleMid, 0);
-    lv_obj_align(tl, LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(tl, LV_ALIGN_TOP_MID, 0, 14);
     lv_label_set_text(tl, "Module --");
     modPage.titleLabel = tl;
 
-    const int COL_X[2] = {30, 128};               // 6-row column left edges
-    const int ROW_Y[6] = {42, 68, 94, 120, 146, 172};
+    // Six rows of two cells. Each row reads  <volt> cL  cR <volt>  with the
+    // big voltages on the outer edges and the small cell labels paired in the
+    // middle - keeps the wide centre band of the round panel and drops the
+    // stacked label row + bars that used to clip at the bezel.
+    //   left volt : x  6 w 74 right-aligned  (ends x 80)
+    //   left lbl  : x 84 w 22 right-aligned  (ends x106) -> ~13px clear to divider
+    //   right lbl : x132 w 22 left-aligned   (from x132) -> ~12px clear from divider
+    //   right volt: x154 w 80 left-aligned
+    const int ROW_Y[6] = {44, 69, 94, 119, 144, 169};
+
+    // Faint grid: a vertical splitter between the left/right half of each row,
+    // plus thin row separators. Created before the labels so text draws on top.
+    {
+        lv_obj_t *vsep = lv_obj_create(scr);
+        lv_obj_remove_style_all(vsep);
+        lv_obj_set_size(vsep, 2, ROW_Y[5] - ROW_Y[0] + 24);
+        lv_obj_set_pos(vsep, 119, ROW_Y[0] - 2);
+        lv_obj_set_style_bg_color(vsep, lv_color_hex(0x334155), 0);
+        lv_obj_set_style_bg_opa(vsep, LV_OPA_COVER, 0);
+
+        for (int r = 1; r < 6; r++) {           // separators between the 6 rows
+            lv_obj_t *hsep = lv_obj_create(scr);
+            lv_obj_remove_style_all(hsep);
+            lv_obj_set_size(hsep, 176, 1);
+            lv_obj_set_pos(hsep, 32, ROW_Y[r] - 3);
+            lv_obj_set_style_bg_color(hsep, lv_color_hex(0x1E293B), 0);
+            lv_obj_set_style_bg_opa(hsep, LV_OPA_COVER, 0);
+        }
+    }
 
     for (int i = 0; i < MAX_CELLS_DISPLAY; i++) {
-        int col = i % 2;
-        int row = i / 2;
-        int x   = COL_X[col];
-        int y   = ROW_Y[row % 6];
+        int col = i % 2;                 // 0 = left, 1 = right
+        int y   = ROW_Y[i / 2];
 
         lv_obj_t *cl = lv_label_create(scr);
         lv_obj_add_style(cl, &styleSmall, 0);
         lv_obj_set_style_text_color(cl, lv_color_hex(0x94A3B8), 0);
-        lv_obj_set_pos(cl, x, y);
-        char clbuf[6]; snprintf(clbuf, sizeof(clbuf), "C%d", i + 1);
+        lv_label_set_long_mode(cl, LV_LABEL_LONG_CLIP);   // never wrap "c10".."c12"
+        lv_obj_set_width(cl, 22);
+        lv_obj_set_style_text_align(cl, col ? LV_TEXT_ALIGN_LEFT
+                                            : LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(cl, col ? 132 : 84, y + 4);        // nudge down to the volt baseline
+        char clbuf[6]; snprintf(clbuf, sizeof(clbuf), "c%d", i + 1);
         lv_label_set_text(cl, clbuf);
         modPage.cellLabel[i] = cl;
 
         lv_obj_t *vl = lv_label_create(scr);
         lv_obj_add_style(vl, &styleLarge, 0);
-        lv_obj_set_pos(vl, x, y + 12);
+        lv_label_set_long_mode(vl, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(vl, col ? 80 : 74);
+        lv_obj_set_style_text_align(vl, col ? LV_TEXT_ALIGN_LEFT
+                                            : LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(vl, col ? 154 : 6, y);
         lv_label_set_text(vl, "-.---");
         modPage.cellValLabel[i] = vl;
-
-        lv_obj_t *bar = lv_bar_create(scr);
-        lv_obj_set_size(bar, 100, 6);
-        lv_obj_set_pos(bar, x, y + 27);
-        lv_bar_set_range(bar, 0, 1000);
-        lv_bar_set_value(bar, 500, LV_ANIM_OFF);
-        lv_obj_add_style(bar, &styleBarBg, LV_PART_MAIN);
-        lv_obj_add_style(bar, &styleBarOk, LV_PART_INDICATOR);
-        modPage.bar[i] = bar;
     }
 
     lv_obj_t *tmt = lv_label_create(scr);
     lv_obj_add_style(tmt, &styleSmall, 0);
     lv_obj_set_style_text_color(tmt, lv_color_hex(0xFB923C), 0);
-    lv_obj_align(tmt, LV_ALIGN_BOTTOM_MID, 0, -28);
+    lv_obj_align(tmt, LV_ALIGN_TOP_MID, 0, 190);
     lv_label_set_text(tmt, "T1:--C  T2:--C");
     modPage.tempLabel = tmt;
 
-    lv_obj_t *fb = lv_label_create(scr);
-    lv_obj_add_style(fb, &styleSmall, 0);
-    lv_obj_align(fb, LV_ALIGN_BOTTOM_MID, 0, -16);
-    lv_label_set_text(fb, "");
-    modPage.faultBadge = fb;
-
+    // One combined status line: "Mod n/N  OK" (green) or ".. FAULT:0xXX" (red).
     lv_obj_t *nav = lv_label_create(scr);
     lv_obj_add_style(nav, &styleSmall, 0);
-    lv_obj_set_style_text_color(nav, lv_color_hex(0x475569), 0);
-    lv_obj_align(nav, LV_ALIGN_BOTTOM_MID, 0, -4);
-    lv_label_set_text(nav, "Rot=nav  Btn=pack");
+    lv_obj_align(nav, LV_ALIGN_TOP_MID, 0, 208);
+    lv_label_set_text(nav, "Mod -/-  --");
     modPage.navLabel = nav;
 
+    modPage.faultBadge = nullptr;        // folded into navLabel
     modPage.screen = scr;
 }
 
@@ -440,28 +458,15 @@ void BmsLvglUi::updateModulePage(int handle)
         if (i >= activeCells) {
             lv_obj_add_flag(modPage.cellLabel[i],    LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(modPage.cellValLabel[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(modPage.bar[i],          LV_OBJ_FLAG_HIDDEN);
             continue;
         }
         lv_obj_clear_flag(modPage.cellLabel[i],    LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(modPage.cellValLabel[i], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(modPage.bar[i],          LV_OBJ_FLAG_HIDDEN);
 
         float cv = mod.getCellVoltage(i);
 
         snprintf(buf, sizeof(buf), "%.3f", cv);
         lv_label_set_text(modPage.cellValLabel[i], buf);
-
-        int barVal = (int)(((cv - 3.0f) / (4.25f - 3.0f)) * 1000.0f);
-        if (barVal < 0) barVal = 0;
-        if (barVal > 1000) barVal = 1000;
-        lv_bar_set_value(modPage.bar[i], barVal, LV_ANIM_OFF);
-
-        lv_style_t *bs = &styleBarOk;
-        if      (cv < settings.UnderVSetpoint) bs = &styleBarErr;
-        else if (cv > settings.OverVSetpoint)  bs = &styleBarWarn;
-        lv_obj_remove_style(modPage.bar[i], NULL, LV_PART_INDICATOR);
-        lv_obj_add_style(modPage.bar[i], bs, LV_PART_INDICATOR);
 
         bool bleeding = (balMask >> i) & 0x1;
         lv_obj_set_style_text_color(modPage.cellValLabel[i],
@@ -482,18 +487,16 @@ void BmsLvglUi::updateModulePage(int handle)
     snprintf(buf, sizeof(buf), "T1:%s  T2:%s", t1s, t2s);
     lv_label_set_text(modPage.tempLabel, buf);
 
+    // Status line: module index + health, one centred line clear of the bezel.
     uint8_t faults = mod.getFaults() & ~0x02;   // mask CUV on unused inputs
     if (faults > 0) {
-        snprintf(buf, sizeof(buf), "FAULT:0x%02X", mod.getFaults());
-        lv_label_set_text(modPage.faultBadge, buf);
-        lv_obj_set_style_text_color(modPage.faultBadge, lv_color_hex(0xEF4444), 0);
+        snprintf(buf, sizeof(buf), "Mod %d/%d  FAULT:0x%02X",
+                 currentPage_, numLive_, mod.getFaults());
+        lv_obj_set_style_text_color(modPage.navLabel, lv_color_hex(0xEF4444), 0);
     } else {
-        lv_label_set_text(modPage.faultBadge, "OK");
-        lv_obj_set_style_text_color(modPage.faultBadge, lv_color_hex(0x22C55E), 0);
+        snprintf(buf, sizeof(buf), "Mod %d/%d  OK", currentPage_, numLive_);
+        lv_obj_set_style_text_color(modPage.navLabel, lv_color_hex(0x22C55E), 0);
     }
-
-    snprintf(buf, sizeof(buf), "Mod %d/%d  Btn=pack",
-             currentPage_, numLive_);
     lv_label_set_text(modPage.navLabel, buf);
 
     if (lv_scr_act() != modPage.screen)
