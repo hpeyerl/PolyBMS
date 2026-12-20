@@ -402,3 +402,29 @@ Split POLICY (pack-level, source-agnostic) from MECHANISM (per-source):
   (isoSPI to their BMBs, or a Tesla-module-to-CAN board) and Tesla's exact balance
   command - needs its own reverse-engineering/reference, like the i3 did. The clean
   part is the abstraction; the work is one more source driver.
+
+## Considered + parked: Pylontech ESS output flavor (2026-12-20)
+
+Idea: besides the current Victron/SMA BMS-CAN TX, speak Pylontech so ESS inverters
+(Deye/Sol-Ark/Growatt etc. that expect a Pylontech battery) accept the pack.
+
+Decision: PARKED, likely out of scope. Translating battery protocols to arbitrary
+inverter protocols is exactly what dalathegreat/Battery-Emulator already does, across
+many of each - PolyBMS should not reproduce it. Revisit only for a specific, concrete
+inverter need, and prefer pointing at Battery-Emulator otherwise. Feasibility notes below
+are kept only so a future revisit does not re-derive them.
+
+Feasibility (if ever revisited): small-to-moderate. The two are the same CAN-BMS frame
+family, so there is heavy overlap with what sendBatterySummary() already emits:
+- Already sent, reusable as-is: 0x351 (V/I limits), 0x355 (SoC/SoH), 0x356 (V/I/T).
+- Deltas for a Pylontech flavor:
+  - 0x359 protection/alarm bitfield (Pylontech layout; differs from today's 0x35A).
+  - 0x35C charge/discharge enable request flags (not currently sent).
+  - 0x35E manufacturer ASCII = "PYLON".
+Mechanism: a settings.essProtocol flavor (VICTRON | PYLONTECH); the TX path branches on
+it for the handful of differing frames, pack math unchanged.
+
+Provenance: do NOT hand-write 0x359/0x35C layouts from memory - pin them to the published
+Pylontech low-voltage CAN spec and verify against a real target inverter before shipping
+(same hardwareConfirmed discipline as the CSC decoders). The abstraction is trivial; the
+risk is an inverter rejecting a wrong bitfield.

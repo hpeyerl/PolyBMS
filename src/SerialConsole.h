@@ -25,7 +25,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
 // =============================================================================
-// SerialConsole.h - USB serial debug interface for BMW i3 / T-CAN485
+// SerialConsole.h - USB serial debug/config interface (line-edited, with echo).
 // =============================================================================
 #include <Arduino.h>
 
@@ -41,12 +41,14 @@ private:
     void handleConsoleCmd();
     void handleShortCmd();
     void handleConfigCmd();
+    void printPrompt();
 
     unsigned char cmdBuffer[82];
     int           ptrBuffer;
     int           state;
     int           loopcount;
     bool          cancel;
+    bool          lastWasCR_;   // dedupe the LF of a CRLF line ending
 
     static const int STATE_ROOT_MENU = 0;
 };

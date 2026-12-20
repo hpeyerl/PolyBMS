@@ -24,15 +24,11 @@
 
  */
 // =============================================================================
-// SerialConsole.cpp - USB serial debug interface for BMW i3 / T-CAN485
+// SerialConsole.cpp - USB serial debug/config interface (line-edited, echoed).
 //
-// Changes from M5Dial version:
-//   - Removed Nextion / display commands
-//   - Removed Tesla UART commands (S/W/C/F/R)
-//   - Added BMW i3 enumeration commands: E (find), A (assign), Z (reset IDs)
-//   - Removed CMUTYPE setting (always BMW i3 on this build)
-//   - Settings saved via EEPROM (arduino-esp32 NVS emulation, same API)
-//   - SOC save command 'V' to manually persist SOC to NVS
+// Single-key actions (printMenu) plus KEY=value settings saved to NVS. CSC
+// enumeration commands (E/A/Z) apply to whichever bus runs a polled dialect.
+// Input is echoed with backspace editing; see serialEvent().
 // =============================================================================
 #include "SerialConsole.h"
 #include "Logger.h"
@@ -57,18 +53,23 @@ void SerialConsole::init()
     state              = STATE_ROOT_MENU;
     loopcount          = 0;
     cancel             = false;
+    lastWasCR_         = false;
     printPrettyDisplay = false;
     prettyCounter      = 0;
     whichDisplay       = 0;
+    printPrompt();
 }
 
 void SerialConsole::loop()
 {
-    if (SERIALCONSOLE.available()) serialEvent();
+    if (SERIALCONSOLE.available())
+        serialEvent();
     if (printPrettyDisplay && (millis() > prettyCounter + 3000)) {
         prettyCounter = millis();
-        if (whichDisplay == 0) bms.printPackSummary();
-        else                   bms.printPackDetails();
+        if (whichDisplay == 0)
+            bms.printPackSummary();
+        else
+            bms.printPackDetails();
     }
 }
 
@@ -133,20 +134,56 @@ void SerialConsole::printMenu()
 void SerialConsole::serialEvent()
 {
     int incoming = SERIALCONSOLE.read();
-    if (incoming == -1) return;
-    if (incoming == 10 || incoming == 13) {
+    if (incoming == -1)
+        return;
+
+    // Enter (CR or LF) submits the line. Swallow the LF of a CRLF pair so a
+    // two-byte line ending does not also fire an empty line.
+    if (incoming == '\r' || incoming == '\n') {
+        if (incoming == '\n' && lastWasCR_) {
+            lastWasCR_ = false;
+            return;
+        }
+        lastWasCR_ = (incoming == '\r');
+        SERIALCONSOLE.println();
         handleConsoleCmd();
         ptrBuffer = 0;
-    } else {
-        cmdBuffer[ptrBuffer++] = (unsigned char)incoming;
-        if (ptrBuffer > 80) ptrBuffer = 80;
+        printPrompt();
+        return;
     }
+    lastWasCR_ = false;
+
+    // Backspace / DEL: erase the last char on the terminal and in the buffer.
+    if (incoming == 0x08 || incoming == 0x7F) {
+        if (ptrBuffer > 0) {
+            ptrBuffer--;
+            SERIALCONSOLE.print("\b \b");
+        }
+        return;
+    }
+
+    // Ignore other non-printable control bytes rather than storing them.
+    if (incoming < 0x20)
+        return;
+
+    // Store and echo. Leave room for the NUL handleConfigCmd() appends.
+    if (ptrBuffer < 80) {
+        cmdBuffer[ptrBuffer++] = (unsigned char)incoming;
+        SERIALCONSOLE.write((unsigned char)incoming);
+    }
+}
+
+void SerialConsole::printPrompt()
+{
+    SERIALCONSOLE.print("> ");
 }
 
 void SerialConsole::handleConsoleCmd()
 {
-    if (ptrBuffer == 1) handleShortCmd();
-    else                handleConfigCmd();
+    if (ptrBuffer == 1)
+        handleShortCmd();
+    else
+        handleConfigCmd();
 }
 
 // ---------------------------------------------------------------------------
@@ -201,9 +238,11 @@ void SerialConsole::handleShortCmd()
             bool used[MAX_MODULE_ADDR + 1] = { false };
             for (int g = 1; g <= bms.getPoolCount(); g++) {
                 BMSModule &m = bms.getModule(g);
-                if (!m.isExisting()) continue;
+                if (!m.isExisting())
+                    continue;
                 int a = m.getAddress();
-                if (a >= 1 && a <= MAX_MODULE_ADDR) used[a] = true;
+                if (a >= 1 && a <= MAX_MODULE_ADDR)
+                    used[a] = true;
             }
             int nextID = -1;
             for (int a = 1; a <= MAX_MODULE_ADDR; a++) {
@@ -259,12 +298,14 @@ void SerialConsole::handleConfigCmd()
     float newFloat;
     bool  needSave = false;
 
-    if (ptrBuffer < 3) return;
+    if (ptrBuffer < 3)
+        return;
     cmdBuffer[ptrBuffer] = 0;
 
     String cmdString;
     int i = 0;
-    while (cmdBuffer[i] != '=' && i < ptrBuffer) cmdString.concat((char)(cmdBuffer[i++]));
+    while (cmdBuffer[i] != '=' && i < ptrBuffer)
+        cmdString.concat((char)(cmdBuffer[i++]));
     i++;  // skip =
     cmdString.toUpperCase();
 
@@ -288,20 +329,29 @@ void SerialConsole::handleConfigCmd()
             bms.setPstrings(settings.numParallel);
             needSave = true;
             Logger::console("Modules in series: %d", newValue);
-        } else Logger::console("Invalid (1-20)");
+        } else
+            Logger::console("Invalid (1-20)");
     }
     else if (cmdString == "BALTEST") {
         // BALTEST=<bus>,<mod>,<targetmV>  - manually bleed one BMWI3 module down
         // to targetmV (its CSC drains cells above it). targetmV=0 stops it.
         char *p = (char *)(cmdBuffer + i);
-        int bb = strtol(p, &p, 0); if (*p == ',') p++;
-        int mm = strtol(p, &p, 0); if (*p == ',') p++;
-        int mv = strtol(p, &p, 0); if (*p == ',') p++;
+        int bb = strtol(p, &p, 0);
+        if (*p == ',')
+            p++;
+        int mm = strtol(p, &p, 0);
+        if (*p == ',')
+            p++;
+        int mv = strtol(p, &p, 0);
+        if (*p == ',')
+            p++;
         int en = (*p) ? strtol(p, &p, 0) : 0x28;   // optional enable byte, default 0x28
         if (bb >= 0 && mm >= 1 && mv >= 0 && mv <= 4500) {
             can.setI3BalanceTarget(bb, mm, (uint16_t)mv, (uint8_t)en);
-            if (mv) Logger::console("BALTEST bus=%d mod=%d -> bleed to %dmV (en=0x%02X)", bb, mm, mv, en);
-            else    Logger::console("BALTEST bus=%d mod=%d -> STOP", bb, mm);
+            if (mv)
+                Logger::console("BALTEST bus=%d mod=%d -> bleed to %dmV (en=0x%02X)", bb, mm, mv, en);
+            else
+                Logger::console("BALTEST bus=%d mod=%d -> STOP", bb, mm);
         } else {
             Logger::console("Format: BALTEST=<bus>,<mod>,<targetmV>[,<enByte>]  (mV 0=stop)");
         }
@@ -312,56 +362,64 @@ void SerialConsole::handleConfigCmd()
             bms.setPstrings(newValue);
             needSave = true;
             Logger::console("Strings in parallel: %d", newValue);
-        } else Logger::console("Invalid (1-4)");
+        } else
+            Logger::console("Invalid (1-4)");
     }
     else if (cmdString == "SOCLO") {
         if (newFloat >= 10.0f && newFloat < settings.socHi) {
             settings.socLo = newFloat;
             needSave = true;
             Logger::console("SoC 0%% V/module: %.2f", newFloat);
-        } else Logger::console("Invalid");
+        } else
+            Logger::console("Invalid");
     }
     else if (cmdString == "SOCHI") {
         if (newFloat > settings.socLo && newFloat <= 60.0f) {
             settings.socHi = newFloat;
             needSave = true;
             Logger::console("SoC 100%% V/module: %.2f", newFloat);
-        } else Logger::console("Invalid");
+        } else
+            Logger::console("Invalid");
     }
     else if (cmdString == "VOLTLIMHI") {
         if (newFloat >= 3.0f && newFloat <= 5.0f) {
             settings.OverVSetpoint = newFloat;
             needSave = true;
             Logger::console("OV limit: %.2fV", newFloat);
-        } else Logger::console("Invalid (3.0-5.0)");
+        } else
+            Logger::console("Invalid (3.0-5.0)");
     }
     else if (cmdString == "VOLTLIMLO") {
         if (newFloat >= 2.0f && newFloat <= 4.0f) {
             settings.UnderVSetpoint = newFloat;
             needSave = true;
             Logger::console("UV limit: %.2fV", newFloat);
-        } else Logger::console("Invalid (2.0-4.0)");
+        } else
+            Logger::console("Invalid (2.0-4.0)");
     }
     else if (cmdString == "TEMPLIMHI") {
         if (newFloat >= 20.0f && newFloat <= 80.0f) {
             settings.OverTSetpoint = newFloat;
             needSave = true;
             Logger::console("OT limit: %.1fC", newFloat);
-        } else Logger::console("Invalid (20-80)");
+        } else
+            Logger::console("Invalid (20-80)");
     }
     else if (cmdString == "TEMPLIMLO") {
         if (newFloat >= -40.0f && newFloat <= 20.0f) {
             settings.UnderTSetpoint = newFloat;
             needSave = true;
             Logger::console("UT limit: %.1fC", newFloat);
-        } else Logger::console("Invalid (-40 to 20)");
+        } else
+            Logger::console("Invalid (-40 to 20)");
     }
     else if (cmdString == "IGNORETEMP") {
         if (newFloat >= -100.0f && newFloat <= 0.0f) {
             settings.IgnoreTempThresh = newFloat;
             needSave = true;
             Logger::console("Ignore temps below: %.1fC", newFloat);
-        } else Logger::console("Invalid (-100 to 0)");
+        } else
+            Logger::console("Invalid (-100 to 0)");
     }
     else if (cmdString == "WIFIMODE") {
         String val = String((char *)(cmdBuffer + i));
@@ -386,7 +444,8 @@ void SerialConsole::handleConfigCmd()
             settings.wifiSSID[31] = '\0';
             needSave = true;
             Logger::console("WiFi SSID: %s (reboot to apply)", settings.wifiSSID);
-        } else Logger::console("Invalid: 1-31 characters");
+        } else
+            Logger::console("Invalid: 1-31 characters");
     }
     else if (cmdString == "WIFIPASS") {
         const char *val = (const char *)(cmdBuffer + i);
@@ -395,7 +454,8 @@ void SerialConsole::handleConfigCmd()
             settings.wifiPass[31] = '\0';
             needSave = true;
             Logger::console("WiFi password set (reboot to apply)");
-        } else Logger::console("Invalid: max 31 characters");
+        } else
+            Logger::console("Invalid: max 31 characters");
     }
     else if (cmdString == "WIFI") {
         settings.wifiEnabled = (newValue != 0) ? 1 : 0;
@@ -408,7 +468,8 @@ void SerialConsole::handleConfigCmd()
             bms.setBatteryID(newValue);
             needSave = true;
             Logger::console("Battery CAN ID: %d", newValue);
-        } else Logger::console("Invalid (1-14)");
+        } else
+            Logger::console("Invalid (1-14)");
     }
     else if (cmdString == "LOGLEVEL") {
         if (newValue >= 0 && newValue <= 4) {
@@ -417,7 +478,8 @@ void SerialConsole::handleConfigCmd()
             needSave = true;
             const char *names[] = {"DEBUG","INFO","WARN","ERROR","OFF"};
             Logger::console("Log level: %s", names[newValue]);
-        } else Logger::console("Invalid (0-4)");
+        } else
+            Logger::console("Invalid (0-4)");
     }
     else if (cmdString == "CANINHIBIT") {
         settings.canInhibitEnabled = (newValue != 0) ? 1 : 0;
@@ -430,7 +492,8 @@ void SerialConsole::handleConfigCmd()
             settings.chargerHeartbeatID = id;
             needSave = true;
             Logger::console("Charger heartbeat ID: 0x%03X", id);
-        } else Logger::console("Invalid CAN ID (0x001-0x7FF)");
+        } else
+            Logger::console("Invalid CAN ID (0x001-0x7FF)");
     }
     else if (cmdString.startsWith("CAN") && cmdString.endsWith("_VARIANT")) {
         int bus = cmdString.substring(3, cmdString.length() - 8).toInt();
@@ -443,14 +506,16 @@ void SerialConsole::handleConfigCmd()
             can.bindBusVariant(bus);   // re-point this bus's RX decoder
             needSave = true;
             Logger::console("CAN%d variant: %s", bus, cscVariantName(variant));
-        } else Logger::console("Invalid: 0=none, 1=Mini-E, 2=BMW i3, 3=VW, 4=Pacifica, 5=Fiat 500e");
+        } else
+            Logger::console("Invalid: 0=none, 1=Mini-E, 2=BMW i3, 3=VW, 4=Pacifica, 5=Fiat 500e");
     }
     else if (cmdString == "VEHICLE_BUS") {
         if (newValue >= 0 && newValue < MAX_CAN_BUSES) {
             settings.vehicleBus = (uint8_t)newValue;
             needSave = true;
             Logger::console("Vehicle bus: %d", newValue);
-        } else Logger::console("Invalid bus (0-%d)", MAX_CAN_BUSES - 1);
+        } else
+            Logger::console("Invalid bus (0-%d)", MAX_CAN_BUSES - 1);
     }
     else {
         Logger::console("Unknown: '%s'  Press H for menu.", cmdString.c_str());

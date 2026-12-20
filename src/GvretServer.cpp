@@ -59,13 +59,15 @@ void GvretServer::announce()
 
 void GvretServer::loop()
 {
-    if (!running_) return;
+    if (!running_)
+        return;
 
     uint32_t now = millis();
     if (now - lastAnnounceMs_ >= 1000) { lastAnnounceMs_ = now; announce(); }
 
     serviceClient();
-    if (connected_) drainRing();
+    if (connected_)
+        drainRing();
 }
 
 // ---------------------------------------------------------------------------
@@ -74,9 +76,8 @@ void GvretServer::loop()
 void GvretServer::serviceClient()
 {
     if (!connected_) {
-        WiFiClient c = tcp_.accept();
-        if (c) {
-            client_    = c;
+        client_ = tcp_.accept();        // invalid (falsy) when nothing is waiting
+        if (client_) {
             connected_ = true;
             client_.setNoDelay(true);
             rxState_   = RX_IDLE;
@@ -91,7 +92,8 @@ void GvretServer::serviceClient()
         Logger::info("GVRET: SavvyCAN disconnected");
         return;
     }
-    while (client_.available()) handleByte((uint8_t)client_.read());
+    while (client_.available())
+        handleByte((uint8_t)client_.read());
 }
 
 // ---------------------------------------------------------------------------
@@ -102,13 +104,15 @@ void GvretServer::handleByte(uint8_t b)
 {
     switch (rxState_) {
     case RX_IDLE:
-        if (b == 0xF1) rxState_ = RX_CMD;   // else ignore (E7 binary-mode bytes)
+        if (b == 0xF1)
+            rxState_ = RX_CMD;  // else ignore (E7 binary-mode bytes)
         break;
     case RX_CMD:
         dispatch(b);
         break;
     case RX_SKIP:
-        if (--rxSkip_ <= 0) rxState_ = RX_IDLE;
+        if (--rxSkip_ <= 0)
+            rxState_ = RX_IDLE;
         break;
     case RX_FRAME_HDR:
         // Inbound (PC->device) BUILD_CAN_FRAME from SavvyCAN's piSendFrame():
@@ -126,7 +130,8 @@ void GvretServer::handleByte(uint8_t b)
         }
         break;
     case RX_FRAME_DATA:
-        if (--rxSkip_ <= 0) rxState_ = RX_IDLE;
+        if (--rxSkip_ <= 0)
+            rxState_ = RX_IDLE;
         break;
     }
 }
@@ -217,7 +222,8 @@ void GvretServer::dispatch(uint8_t cmd)
 
 void GvretServer::send(const uint8_t *buf, int n)
 {
-    if (connected_) client_.write(buf, n);
+    if (connected_)
+        client_.write(buf, n);
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +232,8 @@ void GvretServer::send(const uint8_t *buf, int n)
 void GvretServer::pushFrame(uint8_t bus, uint32_t id, const uint8_t *data,
                             uint8_t len, bool extended)
 {
-    if (!connected_) return;
+    if (!connected_)
+        return;
     uint8_t dlc = (len > 8) ? 8 : len;
 
     portENTER_CRITICAL(&mux_);
@@ -268,7 +275,8 @@ void GvretServer::writeFrame(const GFrame &f)
     buf[i++] = (uint8_t)(eid >> 16);
     buf[i++] = (uint8_t)(eid >> 24);
     buf[i++] = (uint8_t)(((f.bus & 0x0F) << 4) | (f.len & 0x0F));
-    for (int k = 0; k < f.len; k++) buf[i++] = f.data[k];
+    for (int k = 0; k < f.len; k++)
+        buf[i++] = f.data[k];
     buf[i++] = 0;                    // trailing byte
     send(buf, i);
 }

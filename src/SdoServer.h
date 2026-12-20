@@ -1,18 +1,18 @@
 #pragma once
 // =============================================================================
-// SdoServer.h - CANopen-style SDO server (node 5) for the evj55 dashboard.
+// SdoServer.h - CANopen-style SDO server (node 5).
 //
-// Request-response only (never broadcasts): the dashboard polls these objects
-// only while its BMS screen is on-screen, so background bus load is zero.
-// Requests arrive on 0x605, responses go out on 0x585 (the vehicle bus).
+// Request-response only (never broadcasts): an SDO client reads these objects
+// on demand, so idle bus load is zero. Requests arrive on 0x605, responses go
+// out on 0x585 (the vehicle bus).
 //
-// Object dictionary (see evj55_contexts/BMS_SDO_CONTEXT.md):
+// Object dictionary:
 //   0x2000  Topology        RECORD, expedited  (module/cell/temp counts)
-//   0x2002  Pack Summary    DOMAIN, segmented  (36-byte packed struct, ~3Hz poll)
+//   0x2002  Pack Summary    DOMAIN, segmented  (36-byte packed struct)
 //   0x2010  Cell Voltages   DOMAIN, segmented  (total_cells x U16 LE mV)
 //   0x2011  Temperatures    DOMAIN, segmented  (total_temps x I16 LE 0.1C)
 // Everything is sized off the runtime module count, so the same code serves
-// 96S / 120S / 192S with no changes.
+// any series count with no changes.
 // =============================================================================
 #include <stdint.h>
 #include "bms_config.h"

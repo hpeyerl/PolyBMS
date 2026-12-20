@@ -1,24 +1,23 @@
 #pragma once
 // =============================================================================
-// CANManager.h  - multi-bus CAN transport + (for now) CSC protocol decode/TX.
+// CANManager.h  - multi-bus CAN transport + per-bus CSC protocol decode/TX.
 //
-// NOTE: this class currently also carries the i3/Mini-E slave-protocol decode and
-// the vehicle-facing TX (SimpBMS summary + SdoServer). That slave-protocol code
-// is slated to move behind lib/bms-core/slaves/CanSlaveProtocol - see REVIEW_NOTES.md.
+// NOTE: this class currently also carries the i3/Mini-E slave-protocol decode
+// (inline) and the vehicle-facing TX (SimpBMS summary + SdoServer). That
+// slave-protocol code is slated to move behind lib/bms-core/slaves/
+// CanSlaveProtocol - see REVIEW_NOTES.md.
 //
-// TX (SimpBMS protocol): frames 0x351/355/356/35A/35E/35F every 1 s
-// RX (FreeRTOS task on Core 0):
-//   - Charger/inverter heartbeat detection -> balance inhibit
-//   BMW i3 variant (polled; confirmed vs the real SME):
-//     - Command TX           0x080-0x087 (C7 10 00 ..) every 24 ms
-//     - Cell frames          0x12N-0x15N (LE 16-bit mV); temps 0x17N; status 0x10N/1CN/1DN
-//   Mini-E variant (polled):
-//     - Cell voltage frames  0x0A0-0x15F (lower nibble=mod, upper nibble=type)
-//     - Temperature frames   0x170-0x17F
-//     - Command TX           0x080|nextmes (sent every loop iteration)
+// TX (SimpBMS protocol): frames 0x351/355/356/35A/35E/35F every 1 s.
+// RX (one FreeRTOS task per bus on Core 0):
+//   - Charger/inverter heartbeat detection -> balance inhibit.
+//   - Per-bus CSC decode dispatched on settings.busVariant[bus], bound once by
+//     bindBusVariant(). BMW i3 and Mini-E decode inline (decodeBmwI3 / decodeMiniE,
+//     both polled: command TX from ~0x080); VW MEB, Pacifica and Fiat 500e decode
+//     via their *Protocol.h (decodeVW / decodePacifica / decodeFiat500e).
 //
-// Hardware: SN65HVD231 CAN transceiver on T-CAN485 board
-//   PIN_CAN_TX / PIN_CAN_RX defined in pin_config.h
+// Backends (can/ICanBackend): native TWAI, plus MCP2515 / MCP2518FD over SPI when
+// MAX_CAN_BUSES > 1. Boards: T-CAN485, M5Dial (StampS3), etc. - CAN pins per board
+// in pin_config.h.
 // =============================================================================
 #include <Arduino.h>
 #include "freertos/FreeRTOS.h"
