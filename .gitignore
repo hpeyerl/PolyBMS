@@ -6,3 +6,9 @@ src/secrets.h
 
 # web flasher images: copied in by .github/workflows/pages.yml, never committed
 docs/flasher/firmware/
+
+# Host LVGL simulator build artifacts (sim/ sources are tracked)
+sim/.obj/
+sim/polybms_sim
+sim/out-*.bmp
+sim/out-*.png
