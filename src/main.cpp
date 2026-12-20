@@ -67,6 +67,10 @@ extern String bms_modules_text;
 #define LED_UPDATE_MS            500
 #define CAN_LIVENESS_TIMEOUT_MS 20000  // self-restart if CAN RX silent this long while running
 
+#ifndef GIT_REV                        // normally injected by scripts/git_rev.py
+#define GIT_REV "unknown"
+#endif
+
 static uint32_t lastBmsRead   = 0;
 static uint32_t lastCANSend   = 0;
 static uint32_t lastLEDUpdate = 0;
@@ -171,7 +175,8 @@ void setup()
     // USB serial console (CH9102 bridge - no native USB CDC, skip !Serial wait)
     Serial.begin(115200);
     delay(500);   // let the USB-UART bridge enumerate on the host before printing
-    Logger::console("PolyBMS booting...");
+    Logger::console("PolyBMS %s booting...  (built %s %s)",
+                    GIT_REV, __DATE__, __TIME__);
     logBootReason();   // why did we last reset + any self-restart breadcrumb
 
     // NVS / EEPROM settings
