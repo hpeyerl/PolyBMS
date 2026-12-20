@@ -34,22 +34,26 @@ Logger::LogLevel Logger::logLevel    = Logger::Info;
 uint32_t         Logger::lastLogTime = 0;
 
 void Logger::debug(const char *message, ...) {
-    if (logLevel > Debug) return;
+    if (logLevel > Debug)
+        return;
     va_list args; va_start(args, message);
     Logger::log(Debug, message, args); va_end(args);
 }
 void Logger::info(const char *message, ...) {
-    if (logLevel > Info) return;
+    if (logLevel > Info)
+        return;
     va_list args; va_start(args, message);
     Logger::log(Info, message, args); va_end(args);
 }
 void Logger::warn(const char *message, ...) {
-    if (logLevel > Warn) return;
+    if (logLevel > Warn)
+        return;
     va_list args; va_start(args, message);
     Logger::log(Warn, message, args); va_end(args);
 }
 void Logger::error(const char *message, ...) {
-    if (logLevel > Error) return;
+    if (logLevel > Error)
+        return;
     va_list args; va_start(args, message);
     Logger::log(Error, message, args); va_end(args);
 }
@@ -94,7 +98,8 @@ static void ringAppend(const char *msg) {
     portENTER_CRITICAL(&s_logMux);
     snprintf(s_logRing[s_logHead], LOGBUF_LEN, "%lu %s", (unsigned long)millis(), msg);
     s_logHead = (s_logHead + 1) % LOGBUF_LINES;
-    if (s_logCount < LOGBUF_LINES) s_logCount++;
+    if (s_logCount < LOGBUF_LINES)
+        s_logCount++;
     portEXIT_CRITICAL(&s_logMux);
 }
 

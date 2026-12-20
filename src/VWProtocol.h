@@ -44,11 +44,13 @@ static const uint8_t VW_POLL_FRAME_2[8] = { 0x45, 0x01, 0x28, 0x00, 0x00, 0x00, 
 // ---------------------------------------------------------------------------
 inline bool vwCellIdToModule(uint32_t id, int &module, int &sub)
 {
-    if (id < VW_CELL_ID_MIN || id > VW_CELL_ID_MAX) return false;
+    if (id < VW_CELL_ID_MIN || id > VW_CELL_ID_MAX)
+        return false;
     uint32_t off = id - VW_CELL_ID_MIN;
     module = (int)(off / 4) + 1;
     sub    = (int)(off % 4);
-    if (module > VW_STD_MODS && sub > 2) return false;   // extender: no sub-frame 3
+    if (module > VW_STD_MODS && sub > 2)
+        return false;  // extender: no sub-frame 3
     return true;
 }
 
@@ -60,8 +62,10 @@ inline bool vwCellIdToModule(uint32_t id, int &module, int &sub)
 // ---------------------------------------------------------------------------
 inline bool vwCellFrameValid(int sub, const uint8_t *buf, uint8_t dlc)
 {
-    if (dlc < ((sub == 3) ? 3 : 8)) return false;
-    if (sub < 2) return buf[2] != 0xFF && buf[5] != 0xFF && buf[7] != 0xFF;
+    if (dlc < ((sub == 3) ? 3 : 8))
+        return false;
+    if (sub < 2)
+        return buf[2] != 0xFF && buf[5] != 0xFF && buf[7] != 0xFF;
     return buf[2] != 0xFF;
 }
 
@@ -80,7 +84,8 @@ inline bool vwCellFrameValid(int sub, const uint8_t *buf, uint8_t dlc)
 inline int vwDecodeCells(int sub, const uint8_t *buf, uint16_t *mv)
 {
     mv[0] = (uint16_t)((((uint16_t)buf[1] >> 4) | ((uint16_t)buf[2] << 4)) + 1000);
-    if (sub == 3) return 1;
+    if (sub == 3)
+        return 1;
     mv[1] = (uint16_t)(((uint16_t)buf[3] | ((uint16_t)(buf[4] & 0x0F) << 8)) + 1000);
     mv[2] = (uint16_t)((((uint16_t)buf[4] >> 4) | ((uint16_t)buf[5] << 4)) + 1000);
     mv[3] = (uint16_t)(((uint16_t)buf[6] | ((uint16_t)(buf[7] & 0x0F) << 8)) + 1000);
@@ -108,8 +113,10 @@ inline bool vwPresenceComplete(uint8_t framesRx)
 
 inline int vwCellsFromSubFrames(uint8_t subSeen)
 {
-    if (subSeen & 0x08) return 13;
-    if (subSeen & 0x04) return 12;
+    if (subSeen & 0x08)
+        return 13;
+    if (subSeen & 0x04)
+        return 12;
     return 8;
 }
 
@@ -161,7 +168,8 @@ inline int vwTemp1Module(uint32_t id)
 inline bool vwDecodeTemp1(const uint8_t *buf, uint8_t dlc, VwTempResult &r)
 {
     memset(&r, 0, sizeof(r));
-    if (dlc < 8) return false;
+    if (dlc < 8)
+        return false;
     if (buf[7] == 0xFD) {
         if (buf[2] != 0xFD) {
             r.t[0] = buf[2] * 0.5f - 40.0f;
@@ -206,8 +214,10 @@ inline int vwTemp2Module(uint32_t id)
 inline bool vwDecodeTemp2(const uint8_t *buf, uint8_t dlc, VwTempResult &r)
 {
     memset(&r, 0, sizeof(r));
-    if (dlc < 6) return false;
-    if (buf[5] == 0xDF) return false;
+    if (dlc < 6)
+        return false;
+    if (buf[5] == 0xDF)
+        return false;
     uint16_t raw = (uint16_t)(((buf[5] & 0x0F) << 4) | ((buf[4] & 0xF0) >> 4));
     r.t[0] = raw * 0.5f - 40.0f;
     r.state[0] = VW_T_VALID;
@@ -232,7 +242,8 @@ inline int vwBalstatModule(uint32_t id)
 // ---------------------------------------------------------------------------
 inline bool vwDecodeBalstat(const uint8_t *buf, uint8_t dlc, uint32_t &balstat)
 {
-    if (dlc < 4) return false;
+    if (dlc < 4)
+        return false;
     balstat = ((uint32_t)buf[1] >> 4) | ((uint32_t)buf[2] << 4) | ((uint32_t)buf[3] << 12);
     return true;
 }
@@ -247,8 +258,10 @@ inline bool vwDecodeBalstat(const uint8_t *buf, uint8_t dlc, uint32_t &balstat)
 // ---------------------------------------------------------------------------
 inline uint32_t vwBalCmdIdA(int m)
 {
-    if (m >= 1 && m <= 9)               return 0x1A55540AUL + 2UL * (uint32_t)(m - 1);
-    if (m >= 10 && m <= VW_MAX_BAL_MODS) return 0x1A5554ABUL + 2UL * (uint32_t)(m - 10);
+    if (m >= 1 && m <= 9)
+        return 0x1A55540AUL + 2UL * (uint32_t)(m - 1);
+    if (m >= 10 && m <= VW_MAX_BAL_MODS)
+        return 0x1A5554ABUL + 2UL * (uint32_t)(m - 10);
     return 0;
 }
 
@@ -265,8 +278,10 @@ inline uint32_t vwBalCmdIdB(int m)
 // ---------------------------------------------------------------------------
 inline void vwBuildBalFrames(uint16_t mask, uint8_t *a, uint8_t *b)
 {
-    for (int i = 0; i < 8; i++)  a[i]     = (mask & (1u << i)) ? 0x08 : 0x00;
-    for (int i = 8; i < 13; i++) b[i - 8] = (mask & (1u << i)) ? 0x08 : 0x00;
+    for (int i = 0; i < 8; i++)
+        a[i]     = (mask & (1u << i)) ? 0x08 : 0x00;
+    for (int i = 8; i < 13; i++)
+        b[i - 8] = (mask & (1u << i)) ? 0x08 : 0x00;
     b[5] = 0xFE;
     b[6] = 0xFE;
     b[7] = 0xFE;
@@ -302,7 +317,8 @@ inline uint16_t vwBalanceMask(const float *cellV, int numCells, float lowCell, f
 {
     uint16_t mask = 0;
     for (int i = 0; i < numCells && i < 13; i++)
-        if ((lowCell + hyst) < cellV[i]) mask |= (uint16_t)(1u << i);
+        if ((lowCell + hyst) < cellV[i])
+            mask |= (uint16_t)(1u << i);
     return mask;
 }
 
@@ -326,9 +342,11 @@ inline uint16_t vwBalanceMask(const float *cellV, int numCells, float lowCell, f
 inline float vwProtectionHigh(float liveHigh, bool bleeding,
                               bool haveSnap, float snapHigh, uint32_t snapAgeMs)
 {
-    if (!bleeding) return liveHigh;                    // live readings are un-bled
+    if (!bleeding)
+        return liveHigh;  // live readings are un-bled
     float v = liveHigh + VW_BLEED_OV_MARGIN;
-    if (haveSnap && snapAgeMs <= VW_SNAP_MAX_AGE_MS && snapHigh > v) v = snapHigh;
+    if (haveSnap && snapAgeMs <= VW_SNAP_MAX_AGE_MS && snapHigh > v)
+        v = snapHigh;
     return v;
 }
 
@@ -338,8 +356,10 @@ inline float vwLowCellExcluding(const float *cellV, int numCells, uint16_t exclu
                                 float ignoreBelow, float current)
 {
     for (int i = 0; i < numCells && i < 16; i++) {
-        if (excludeMask & (1u << i)) continue;
-        if (cellV[i] > ignoreBelow && cellV[i] < current) current = cellV[i];
+        if (excludeMask & (1u << i))
+            continue;
+        if (cellV[i] > ignoreBelow && cellV[i] < current)
+            current = cellV[i];
     }
     return current;
 }
@@ -359,7 +379,8 @@ enum VwBalAction : uint8_t { VW_BAL_IDLE = 0, VW_BAL_STOP = 1, VW_BAL_SEND = 2 }
 
 inline VwBalAction vwBalanceAction(uint8_t &counter)
 {
-    if (counter > 60) counter = 0;
+    if (counter > 60)
+        counter = 0;
     if (counter > 10) {
         if (counter == 11 || (counter >= 15 && counter <= 55 && counter % 5 == 0))
             return VW_BAL_SEND;

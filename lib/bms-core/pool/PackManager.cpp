@@ -54,7 +54,8 @@ int PackManager::upsertModule(uint8_t sourceId, uint16_t localIndex,
             return g;
         }
     }
-    if (allocCount >= BMS_MAX_MODULES) return -1;   // pool full
+    if (allocCount >= BMS_MAX_MODULES)
+        return -1;  // pool full
     int g = ++allocCount;
     modules[g].setBus(sourceId);
     modules[g].setAddress((int)localIndex);
@@ -65,31 +66,37 @@ int PackManager::upsertModule(uint8_t sourceId, uint16_t localIndex,
 
 void PackManager::setCell(int handle, uint8_t cell, float volts)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setCellVoltage(cell, volts);
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        modules[handle].setCellVoltage(cell, volts);
 }
 
 void PackManager::setTemp(int handle, uint8_t idx, float degC)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setTemperature(idx, degC);
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        modules[handle].setTemperature(idx, degC);
 }
 
 void PackManager::markSeen(int handle, uint32_t lastSeenMs)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) seenMs[handle] = lastSeenMs;
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        seenMs[handle] = lastSeenMs;
 }
 
 void PackManager::setFlags(int handle, uint32_t flags)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setFaults((uint8_t)flags);
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        modules[handle].setFaults((uint8_t)flags);
 }
 
 void PackManager::setSourceLabel(uint8_t sourceId, const char *label)
 {
-    if (!label) return;
+    if (!label)
+        return;
     for (int i = 0; i < srcLabelCount; i++) {         // update existing
         if (srcLabels[i].id == sourceId) { srcLabels[i].label = label; return; }
     }
-    if (srcLabelCount >= BMS_MAX_SOURCES) return;     // registry full
+    if (srcLabelCount >= BMS_MAX_SOURCES)
+        return;  // registry full
     srcLabels[srcLabelCount].id    = sourceId;
     srcLabels[srcLabelCount].label = label;
     srcLabelCount++;
@@ -98,19 +105,22 @@ void PackManager::setSourceLabel(uint8_t sourceId, const char *label)
 const char *PackManager::getSourceLabel(uint8_t sourceId) const
 {
     for (int i = 0; i < srcLabelCount; i++) {
-        if (srcLabels[i].id == sourceId) return srcLabels[i].label;
+        if (srcLabels[i].id == sourceId)
+            return srcLabels[i].label;
     }
     return "";
 }
 
 void PackManager::setSlaveLabel(int handle, const char *label)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setLocalLabel(label);
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        modules[handle].setLocalLabel(label);
 }
 
 void PackManager::setBalanceMask(int handle, uint16_t mask)
 {
-    if (handle >= 1 && handle <= BMS_MAX_MODULES) modules[handle].setBalanceMask(mask);
+    if (handle >= 1 && handle <= BMS_MAX_MODULES)
+        modules[handle].setBalanceMask(mask);
 }
 
 // ---------------------------------------------------------------------------
@@ -137,27 +147,33 @@ void PackManager::recomputePack()
     for (int x = 1; x <= allocCount; x++) {
         bool alive = (seenMs[x] != 0) && ((now - seenMs[x]) < 3000);
         modules[x].setExists(alive);
-        if (!alive) continue;
+        if (!alive)
+            continue;
 
         nfound++;
-        if (seenMs[x] > newestSeen) newestSeen = seenMs[x];
+        if (seenMs[x] > newestSeen)
+            newestSeen = seenMs[x];
 
         // Module voltage = sum of its own cells (geometry-neutral).
         float modV = 0.0f;
         int   nc   = modules[x].getNumCells();
         ncfound += nc;
-        for (int c = 0; c < nc; c++) modV += modules[x].getCellVoltage(c);
+        for (int c = 0; c < nc; c++)
+            modV += modules[x].getCellVoltage(c);
         modules[x].setModuleVoltage(modV);
 
         pv += modV;
         float mlo = modules[x].getLowCellV();
         float mhi = modules[x].getHighCellV();
-        if (mlo > 0.0f && mlo < lo) lo = mlo;
-        if (mhi > hi)               hi = mhi;
+        if (mlo > 0.0f && mlo < lo)
+            lo = mlo;
+        if (mhi > hi)
+            hi = mhi;
     }
 
     // Apply parallel string divisor
-    if (Pstring > 1) pv /= Pstring;
+    if (Pstring > 1)
+        pv /= Pstring;
 
     // Empty pass -> hold last-good. packDataAgeMs() keeps climbing off the last
     // valid reading, so the CAN TX throws the pack out once it is too stale
@@ -179,8 +195,10 @@ void PackManager::recomputePack()
     seriesCellCount = (Pstring > 1) ? (ncfound / Pstring) : ncfound;
     lastValidMs     = newestSeen ? newestSeen : now;
 
-    if (packVolt > highestPackVolt) highestPackVolt = packVolt;
-    if (packVolt < lowestPackVolt && packVolt > 0.0f) lowestPackVolt = packVolt;
+    if (packVolt > highestPackVolt)
+        highestPackVolt = packVolt;
+    if (packVolt < lowestPackVolt && packVolt > 0.0f)
+        lowestPackVolt = packVolt;
 
     // After populating, run threshold fault detection
     checkFaults();
@@ -215,7 +233,8 @@ void PackManager::checkFaults()
 {
     isFaulted = false;
     for (int x = 1; x <= allocCount; x++) {
-        if (!modules[x].isExisting()) continue;
+        if (!modules[x].isExisting())
+            continue;
         uint8_t f = 0, a = 0;
         int ncells = modules[x].getNumCells();
         for (int c = 0; c < ncells; c++) {
@@ -231,7 +250,8 @@ void PackManager::checkFaults()
         if (lo < cfg.underT) { a |= 0x02; }
         modules[x].setFaults(f);
         modules[x].setAlerts(a);
-        if (f || a) isFaulted = true;
+        if (f || a)
+            isFaulted = true;
     }
 }
 
@@ -253,7 +273,8 @@ void  PackManager::setPstrings(int p)    { Pstring = (p > 0) ? p : 1; }
 
 BMSModule& PackManager::getModule(int handle)
 {
-    if (handle < 0 || handle > BMS_MAX_MODULES) return modules[0];
+    if (handle < 0 || handle > BMS_MAX_MODULES)
+        return modules[0];
     return modules[handle];
 }
 
@@ -323,11 +344,14 @@ float PackManager::getSoCPercent() const
     // configured count before the first discovery pass.
     int   ns = (numFoundModules > 0) ? numFoundModules
                                      : ((cfg.numSeries > 0) ? cfg.numSeries : 1);
-    if (hi <= lo || ns == 0) return 0.0f;
+    if (hi <= lo || ns == 0)
+        return 0.0f;
     float v = packVolt / (float)ns;
     float soc = (v - lo) * 100.0f / (hi - lo);
-    if (soc > 100.0f) soc = 100.0f;
-    if (soc < 0.0f)   soc = 0.0f;
+    if (soc > 100.0f)
+        soc = 100.0f;
+    if (soc < 0.0f)
+        soc = 0.0f;
     return soc;
 }
 
@@ -345,7 +369,8 @@ void PackManager::printPackSummary()
                     (highCellVolt - getLowCellVolt()) * 1000.0f);
     Logger::console("");
     for (int y = 1; y <= allocCount; y++) {
-        if (!modules[y].isExisting()) continue;
+        if (!modules[y].isExisting())
+            continue;
         uint8_t f = modules[y].getFaults();
         uint8_t a = modules[y].getAlerts();
         Logger::console("Mod #%d  %.2fV  lo:%.3fV hi:%.3fV  T:%.1f/%.1fC%s%s",
@@ -363,13 +388,15 @@ void PackManager::printPackDetails()
 {
     Logger::console("================ Pack Details: %s =============", isFaulted ? "FAULTED " : "No Faults");
     for (int y = 1; y <= allocCount; y++) {
-        if (!modules[y].isExisting()) continue;
+        if (!modules[y].isExisting())
+            continue;
         int ncells = modules[y].getNumCells();
         int ntemps = modules[y].getNumTemps();
         SERIALCONSOLE.printf("Mod #%d  %.3fV", y, modules[y].getModuleVoltage());
         for (int c = 0; c < ncells; c++) {
             SERIALCONSOLE.printf("  C%02d:%.3fV", c + 1, modules[y].getCellVoltage(c));
-            if (c == 5) SERIALCONSOLE.print("\n       ");
+            if (c == 5)
+                SERIALCONSOLE.print("\n       ");
         }
         SERIALCONSOLE.print("  T:");
         for (int t = 0; t < ntemps; t++)

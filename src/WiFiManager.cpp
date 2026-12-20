@@ -49,8 +49,10 @@ static bool        s_otaReady = false;   // ArduinoOTA initialised (STA/AP up)
 // monitoring for a few seconds, so we gate it to when nothing is flowing.
 static bool otaSafeNow()
 {
-    float a = can.getCanCurrentA(); if (a < 0) a = -a;
-    return !can.getChargerActive() && a < 1.0f;
+    float amps = can.getCanCurrentA();
+    if (amps < 0)
+        amps = -amps;
+    return !can.getChargerActive() && amps < 1.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -76,7 +78,8 @@ void wifiLogCAN(uint8_t bus, uint32_t id, uint8_t *data, uint8_t len)
     canLog[canLogHead] = { id, {0}, len, bus, millis() };
     memcpy(canLog[canLogHead].data, data, len < 8 ? len : 8);
     canLogHead = (canLogHead + 1) % CAN_LOG_SIZE;
-    if (canLogCount < CAN_LOG_SIZE) canLogCount++;
+    if (canLogCount < CAN_LOG_SIZE)
+        canLogCount++;
     gvret.pushFrame(bus, id, data, len, false);
 }
 
@@ -434,7 +437,8 @@ bool WiFiManager::begin()
         JsonArray mods = doc["modules"].to<JsonArray>();
         for (int i = 1; i <= bms.getPoolCount(); i++) {
             BMSModule &m = bms.getModule(i);
-            if (!m.isExisting()) continue;
+            if (!m.isExisting())
+                continue;
             JsonObject mo = mods.add<JsonObject>();
             mo["addr"]    = m.getAddress();   // real module address (handle is just a slot)
             mo["src"]     = bms.getSourceLabel(m.getBus());  // e.g. "CAN0" / "UART0"
@@ -502,7 +506,8 @@ bool WiFiManager::begin()
         doc["vehicleBus"]         = (int)settings.vehicleBus;
         doc["numBuses"]           = kNumBuses;
         JsonArray bv = doc["busVariant"].to<JsonArray>();
-        for (int b = 0; b < kNumBuses; b++) bv.add((int)settings.busVariant[b]);
+        for (int b = 0; b < kNumBuses; b++)
+            bv.add((int)settings.busVariant[b]);
         String json; serializeJson(doc, json);
         req->send(200, "application/json", json);
     });
@@ -565,7 +570,8 @@ bool WiFiManager::begin()
             }
             uint8_t txdata[8]={};
             uint8_t txlen=0;
-            for(JsonVariant b: arr) txdata[txlen++]=b.as<uint8_t>();
+            for (JsonVariant b: arr)
+                txdata[txlen++]=b.as<uint8_t>();
             twai_message_t msg={};
             msg.identifier=id; msg.extd=0; msg.data_length_code=txlen;
             memcpy(msg.data, txdata, txlen);
@@ -626,7 +632,8 @@ bool WiFiManager::begin()
                 [bmp, len](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
                     size_t remaining = (index < len) ? (len - index) : 0;
                     size_t n = remaining < maxLen ? remaining : maxLen;
-                    if (n) memcpy(buffer, bmp + index, n);
+                    if (n)
+                        memcpy(buffer, bmp + index, n);
                     return n;   // 0 => response complete
                 });
             resp->addHeader("Cache-Control", "no-store");
@@ -682,7 +689,8 @@ bool WiFiManager::begin()
                 }
                 s_otaOk = true;                     // provisional until an error
             }
-            if (!s_otaOk) return;                   // rejected / already failed
+            if (!s_otaOk)
+                return;  // rejected / already failed
             if (Update.write(data, len) != len) {
                 Update.printError(Serial);
                 s_otaOk = false; s_otaMsg = "flash write error\n";
@@ -740,6 +748,7 @@ void   WiFiManager::loop()
 {
     // Service espota only while the pack is at rest (see otaSafeNow); a flash
     // attempt under load simply won't be accepted until current stops.
-    if (s_otaReady && otaSafeNow()) ArduinoOTA.handle();
+    if (s_otaReady && otaSafeNow())
+        ArduinoOTA.handle();
     gvret.loop();   // service GVRET: announce, accept SavvyCAN, drain frames
 }

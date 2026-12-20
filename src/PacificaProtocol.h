@@ -33,7 +33,8 @@
 // ---------------------------------------------------------------------------
 inline bool pacCellIdToModule(uint32_t id, int &module, int &sub)
 {
-    if (id < PAC_CELL_ID_MIN || id > PAC_CELL_ID_MAX) return false;
+    if (id < PAC_CELL_ID_MIN || id > PAC_CELL_ID_MAX)
+        return false;
     uint32_t off = id - PAC_CELL_ID_MIN;
     module = (int)(off / 4) + 1;
     sub    = (int)(off % 4);
@@ -46,7 +47,8 @@ inline bool pacCellIdToModule(uint32_t id, int &module, int &sub)
 // ---------------------------------------------------------------------------
 inline int pacDecodeCells(const uint8_t *buf, uint8_t dlc, uint16_t mv[4])
 {
-    if (dlc < 8) return 0;
+    if (dlc < 8)
+        return 0;
     for (int k = 0; k < 4; k++)
         mv[k] = (uint16_t)((buf[2 * k] << 8) | buf[2 * k + 1]);
     return 4;
@@ -58,8 +60,10 @@ inline int pacDecodeCells(const uint8_t *buf, uint8_t dlc, uint16_t mv[4])
 // ---------------------------------------------------------------------------
 inline int pacTempIdFirstModule(uint32_t id)
 {
-    if (id == PAC_TEMP_ID_A) return 1;
-    if (id == PAC_TEMP_ID_B) return 4;
+    if (id == PAC_TEMP_ID_A)
+        return 1;
+    if (id == PAC_TEMP_ID_B)
+        return 4;
     return 0;
 }
 
@@ -69,8 +73,10 @@ inline int pacTempIdFirstModule(uint32_t id)
 // ---------------------------------------------------------------------------
 inline bool pacDecodeTemps(const uint8_t *buf, uint8_t dlc, float t[6])
 {
-    if (dlc < 6) return false;
-    for (int i = 0; i < 6; i++) t[i] = (float)buf[i] - 40.0f;
+    if (dlc < 6)
+        return false;
+    for (int i = 0; i < 6; i++)
+        t[i] = (float)buf[i] - 40.0f;
     return true;
 }
 
@@ -79,7 +85,8 @@ inline bool pacDecodeTemps(const uint8_t *buf, uint8_t dlc, float t[6])
 // ---------------------------------------------------------------------------
 inline bool pacDecodeCoolant(const uint8_t *buf, uint8_t dlc, float &outlet, float &inlet)
 {
-    if (dlc < 2) return false;
+    if (dlc < 2)
+        return false;
     outlet = (float)buf[0] - 40.0f;
     inlet  = (float)buf[1] - 40.0f;
     return true;
@@ -92,10 +99,12 @@ inline bool pacDecodeCoolant(const uint8_t *buf, uint8_t dlc, float &outlet, flo
 inline uint32_t pacMotorolaBits(const uint8_t *buf, int start, int length)
 {
     uint64_t u = 0;
-    for (int i = 0; i < 8; i++) u = (u << 8) | buf[i];
+    for (int i = 0; i < 8; i++)
+        u = (u << 8) | buf[i];
     int msb   = (start / 8) * 8 + (7 - start % 8);   // MSB position from the left
     int shift = 64 - msb - length;
-    if (shift < 0) return 0;
+    if (shift < 0)
+        return 0;
     return (uint32_t)((u >> shift) & ((1ULL << length) - 1));
 }
 
@@ -110,7 +119,8 @@ struct PacStatus {
 // ---------------------------------------------------------------------------
 inline bool pacDecodeStatus(const uint8_t *buf, uint8_t dlc, PacStatus &s)
 {
-    if (dlc < 8) return false;
+    if (dlc < 8)
+        return false;
     s.hvilClosed    = pacMotorolaBits(buf, 43, 1) != 0;
     s.hvilExtClosed = pacMotorolaBits(buf, 30, 1) != 0;
     s.field26Raw    = (uint16_t)pacMotorolaBits(buf, 26, 11);

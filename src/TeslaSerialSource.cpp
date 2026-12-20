@@ -32,8 +32,10 @@ uint8_t TeslaSerialSource::genCRC(const uint8_t *input, int len)
     for (int x = 0; x < len; x++) {
         crc ^= input[x];
         for (int i = 0; i < 8; i++) {
-            if (crc & 0x80) crc = (uint8_t)((crc << 1) ^ generator);
-            else            crc <<= 1;
+            if (crc & 0x80)
+                crc = (uint8_t)((crc << 1) ^ generator);
+            else
+                crc <<= 1;
         }
     }
     return crc;
@@ -41,21 +43,25 @@ uint8_t TeslaSerialSource::genCRC(const uint8_t *input, int len)
 
 void TeslaSerialSource::txFrame(uint8_t *data, uint8_t len, bool isWrite)
 {
-    if (!serial_) return;
+    if (!serial_)
+        return;
     uint8_t orig     = data[0];
     uint8_t addrByte = data[0];
-    if (isWrite) addrByte |= 1;
+    if (isWrite)
+        addrByte |= 1;
 
     serial_->write(addrByte);
     serial_->write(&data[1], len - 1);
     data[0] = addrByte;
-    if (isWrite) serial_->write(genCRC(data, len));
+    if (isWrite)
+        serial_->write(genCRC(data, len));
     data[0] = orig;
 }
 
 int TeslaSerialSource::rxReply(uint8_t *data, int maxLen, int timeoutMs, int interByteMs)
 {
-    if (!serial_) return 0;
+    if (!serial_)
+        return 0;
     int numBytes = 0;
     uint32_t deadline = millis() + timeoutMs;
     while (millis() < deadline && numBytes < maxLen) {
@@ -64,7 +70,8 @@ int TeslaSerialSource::rxReply(uint8_t *data, int maxLen, int timeoutMs, int int
             deadline = millis() + interByteMs;   // reset window after each byte
         }
     }
-    while (serial_->available()) serial_->read(); // flush overrun
+    while (serial_->available())
+        serial_->read();  // flush overrun
     return numBytes;
 }
 
@@ -76,7 +83,8 @@ int TeslaSerialSource::txRx(uint8_t *data, uint8_t len, bool isWrite,
         txFrame(data, len, isWrite);
         delay(2 * ((retLen / 8) + 1));
         got = rxReply(ret, retLen);
-        if (got == retLen) return got;
+        if (got == retLen)
+            return got;
         attempts++;
     }
     return got;   // caller checks vs expected length
@@ -101,8 +109,10 @@ void TeslaSerialSource::setupBoards()
     uint8_t p[3], buff[10];
     while (true) {
         p[0] = 0; p[1] = 0; p[2] = 1;
-        if (txRx(p, 3, false, buff, 4) != 4) break;
-        if (!(buff[0] == 0x80 && buff[1] == 0 && buff[2] == 1)) break;
+        if (txRx(p, 3, false, buff, 4) != 4)
+            break;
+        if (!(buff[0] == 0x80 && buff[1] == 0 && buff[2] == 1))
+            break;
 
         // An unaddressed module answered broadcast - give it the next free addr.
         for (int y = 1; y <= TESLA_MAX_MODULES; y++) {
@@ -143,7 +153,8 @@ void TeslaSerialSource::findBoards()
 void TeslaSerialSource::reenumerate()
 {
     uint8_t p[3], buff[8];
-    for (int y = 1; y <= TESLA_MAX_MODULES; y++) exists_[y] = false;
+    for (int y = 1; y <= TESLA_MAX_MODULES; y++)
+        exists_[y] = false;
     numFound_ = 0;
 
     int attempts = 1;
@@ -223,7 +234,8 @@ bool TeslaSerialSource::begin(ModulePool &pool)
     serial_ = new HardwareSerial(uartNum_);
     serial_->begin(baud_, SERIAL_8N1, rxPin_, txPin_);
     delay(10);
-    while (serial_->available()) serial_->read();
+    while (serial_->available())
+        serial_->read();
     Logger::info("Tesla UART%u up (rx=%d tx=%d @%lu)",
                  uartNum_, rxPin_, txPin_, (unsigned long)baud_);
 
@@ -234,18 +246,22 @@ bool TeslaSerialSource::begin(ModulePool &pool)
 
 void TeslaSerialSource::service()
 {
-    if (!pool_ || !serial_) return;
+    if (!pool_ || !serial_)
+        return;
 
     for (int a = 1; a <= TESLA_MAX_MODULES; a++) {
-        if (!exists_[a]) continue;
+        if (!exists_[a])
+            continue;
 
         float cellV[TESLA_CELLS_PER_MOD], temp[TESLA_TEMPS_PER_MOD], modV;
         uint8_t faults;
-        if (!readModule(a, cellV, temp, modV, faults)) continue;
+        if (!readModule(a, cellV, temp, modV, faults))
+            continue;
 
         int h = pool_->upsertModule(sourceId_, (uint16_t)a,
                                     TESLA_CELLS_PER_MOD, TESLA_TEMPS_PER_MOD);
-        if (h < 0) continue;
+        if (h < 0)
+            continue;
 
         char lbl[12];
         snprintf(lbl, sizeof(lbl), "TMOD%d", a);

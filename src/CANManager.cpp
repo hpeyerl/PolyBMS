@@ -41,9 +41,11 @@ CANManager::CANManager()
     // publish only sensors above the pack's -70 C ignore threshold.
     for (int b = 0; b < MAX_CAN_BUSES; b++) {
         for (int m = 0; m <= VW_MAX_MODS; m++)
-            for (int t = 0; t < VW_TEMPS_PER_MOD; t++) vwData[b][m].temp[t] = VW_TEMP_INVALID;
+            for (int t = 0; t < VW_TEMPS_PER_MOD; t++)
+                vwData[b][m].temp[t] = VW_TEMP_INVALID;
         for (int m = 0; m <= PAC_MAX_MODS; m++)
-            for (int t = 0; t < PAC_TEMPS_PER_MOD; t++) pacData[b][m].temp[t] = PAC_TEMP_INVALID;
+            for (int t = 0; t < PAC_TEMPS_PER_MOD; t++)
+                pacData[b][m].temp[t] = PAC_TEMP_INVALID;
     }
     memset(i3BalTargetMv, 0, sizeof(i3BalTargetMv));
     memset(i3BalEnByte,   0, sizeof(i3BalEnByte));
@@ -118,15 +120,18 @@ bool CANManager::begin()
                          def.csPin, def.intPin, (unsigned)(def.baud / 1000));
         anyUp = true;
     }
-    if (!anyUp) return false;
+    if (!anyUp)
+        return false;
 
     running  = true;
     lastRxMs = 0;   // disarm the liveness watchdog until the first frame arrives
     // Bind each bus's decoder from the (already loaded/migrated) settings before
     // any RX task can run.
-    for (int b = 0; b < MAX_CAN_BUSES; b++) bindBusVariant(b);
+    for (int b = 0; b < MAX_CAN_BUSES; b++)
+        bindBusVariant(b);
     for (int b = 0; b < kNumBuses; b++) {
-        if (!backends[b]) continue;
+        if (!backends[b])
+            continue;
         char name[12];
         snprintf(name, sizeof(name), "CAN_RX%d", b);
         xTaskCreatePinnedToCore(rxTaskFn, name, 4096, &rxCtx[b], 5, &rxTaskHandles[b], 0);
@@ -134,7 +139,8 @@ bool CANManager::begin()
     // Send the wake frame only on Mini-E buses (the i3 bus variant polls instead;
     // NONE has no CSCs).
     for (int b = 0; b < kNumBuses; b++) {
-        if (!backends[b]) continue;
+        if (!backends[b])
+            continue;
         if (settings.busVariant[b] == CSC_VARIANT_MINIE)
             sendI3WakeFrame(b);
     }
@@ -143,7 +149,8 @@ bool CANManager::begin()
 
 void CANManager::end()
 {
-    if (!running) return;
+    if (!running)
+        return;
     running = false;
     for (int b = 0; b < MAX_CAN_BUSES; b++)
         if (rxTaskHandles[b]) { vTaskDelete(rxTaskHandles[b]); rxTaskHandles[b] = nullptr; }
@@ -162,7 +169,8 @@ uint32_t CANManager::getMsSinceLastRx() const {
     // (= alive) for that future stamp instead of a bogus ~49-day result. 0 also
     // means "never seen yet", which leaves the liveness watchdog disarmed.
     uint32_t t = lastRxMs;              // atomic volatile read (32-bit aligned)
-    if (t == 0) return 0;
+    if (t == 0)
+        return 0;
     uint32_t n = millis();
     return (n >= t) ? (n - t) : 0;
 }
@@ -228,11 +236,13 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
     // in-variant frame the decoder lets through (VW/Pacifica/Fiat non-cell
     // traffic) - falls to the external-device / log path below.
     CscDecoder dec = busDecoder[bus];
-    if (dec && (this->*dec)(bus, msg)) return;
+    if (dec && (this->*dec)(bus, msg))
+        return;
 
     // Any frame outside the CSC range means an external device (inverter/charger)
     // is present that will ACK our Victron summary frames.
-    if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF)) externalDeviceSeen = true;
+    if (bus == settings.vehicleBus && (id < 0x080 || id > 0x1FF))
+        externalDeviceSeen = true;
     wifiLogCAN((uint8_t)bus, id, (uint8_t *)msg.data, dlc);
 }
 
@@ -242,7 +252,8 @@ void CANManager::processRxFrame(int bus, const CanFrame &msg)
 // settings.busVariant[] byte read had before this became a bound pointer.
 void CANManager::bindBusVariant(int bus)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return;
     switch (settings.busVariant[bus]) {
         case CSC_VARIANT_BMWI3:    busDecoder[bus] = &CANManager::decodeBmwI3;    break;
         case CSC_VARIANT_MINIE:    busDecoder[bus] = &CANManager::decodeMiniE;    break;
@@ -288,20 +299,22 @@ bool CANManager::decodeBmwI3(int bus, const CanFrame &msg)
         return true;
     }
 
-    if (id < BMWI3_CELL_BASE || id > 0x1FF) return false;
+    if (id < BMWI3_CELL_BASE || id > 0x1FF)
+        return false;
 
     int mod_addr = (int)(id & 0x00F);         // lower nibble = module address
     int type     = (int)(id & 0x1F0) >> 4;   // bits[7:4] = frame type
     int mod      = mod_addr + 1;              // 1-based slot
-    if (mod < 1 || mod >= I3_MAX_MODS) return true;
+    if (mod < 1 || mod >= I3_MAX_MODS)
+        return true;
 
     // Cell voltage frames: type 0x12-0x15, 3 cells each, LE 16-bit, 1mV/bit
     if (type >= 0x12 && type <= 0x15 && dlc >= 6) {
         int sub  = type - 0x12;  // 0=cells1-3, 1=cells4-6, 2=cells7-9, 3=cells10-12
         int base = sub * 3;
-        for (int c = 0; c < 3; c++) {
-            uint8_t  lo = msg.data[c * 2];
-            uint8_t  hi = msg.data[c * 2 + 1];
+        for (int cell = 0; cell < 3; cell++) {
+            uint8_t  lo = msg.data[cell * 2];
+            uint8_t  hi = msg.data[cell * 2 + 1];
             // The CSC reports a 14-bit voltage; the top 2 bits of the high byte
             // are flags (bit 7 is set while balancing), so mask with 0x3F for the
             // voltage. (Previously this used the raw 16-bit value and the <5000
@@ -309,9 +322,8 @@ bool CANManager::decodeBmwI3(int bus, const CanFrame &msg)
             // state comes from the 0x10N status frame, not bit 7, which is not a
             // reliable per-cell indicator on these real-SME modules.)
             uint16_t mv = (uint16_t)lo | ((uint16_t)(hi & 0x3F) << 8);
-            if (mv > 0 && mv < 5000) {
-                i3acc[bus][mod].cells[base + c] = mv * 0.001f;
-            }
+            if (mv > 0 && mv < 5000)
+                i3acc[bus][mod].cells[base + cell] = mv * 0.001f;
         }
         i3acc[bus][mod].framesRx |= (1 << sub);
         if (i3acc[bus][mod].framesRx == 0x0F) {
@@ -330,10 +342,12 @@ bool CANManager::decodeBmwI3(int bus, const CanFrame &msg)
     // "wrong bitfield" bug. Report coolest/warmest of the real NTCs.
     if (type == 0x17 && dlc >= 4) {
         int tmin = 127, tmax = -128;
-        for (int i = 0; i < 4; i++) {
-            int t = (int)msg.data[i] - 40;
-            if (t < tmin) tmin = t;
-            if (t > tmax) tmax = t;
+        for (int sensor = 0; sensor < 4; sensor++) {
+            int tempC = (int)msg.data[sensor] - 40;
+            if (tempC < tmin)
+                tmin = tempC;
+            if (tempC > tmax)
+                tmax = tempC;
         }
         i3data[bus][mod].temp[0]    = (float)tmin;   // coolest NTC
         i3data[bus][mod].temp[1]    = (float)tmax;   // warmest NTC
@@ -380,19 +394,19 @@ bool CANManager::decodeMiniE(int bus, const CanFrame &msg)
         int mod      = mod_addr + 1;
         int sub = -1;
 
-        if (mod < 1 || mod >= I3_MAX_MODS) return true;
+        if (mod < 1 || mod >= I3_MAX_MODS)
+            return true;
 
         if (type < 6 && type > 1)
             sub = type-2;    // 0x20>>4-2 = 0
 
         if (sub >= 0 && dlc >= 6) {
             int base = sub * 3;
-            for (int c = 0; c < 3; c++) {
-                uint8_t lo = msg.data[c * 2];
-                uint8_t hi = msg.data[c * 2 + 1];
-                if (hi < 0x40) {
-                    i3acc[bus][mod].cells[base + c] = float(lo + (hi & 0x3F) * 256) / 1000.0f;
-                }
+            for (int cell = 0; cell < 3; cell++) {
+                uint8_t lo = msg.data[cell * 2];
+                uint8_t hi = msg.data[cell * 2 + 1];
+                if (hi < 0x40)
+                    i3acc[bus][mod].cells[base + cell] = float(lo + (hi & 0x3F) * 256) / 1000.0f;
             }
             i3acc[bus][mod].framesRx |= (1 << sub);
             if (i3acc[bus][mod].framesRx == 0x0F) {
@@ -407,7 +421,8 @@ bool CANManager::decodeMiniE(int bus, const CanFrame &msg)
 
     if (id >= MINIE_TEMP_BASE && id <= MINIE_TEMP_MAX) {
         int mod = (int)(id & 0x00F) + 1;
-        if (mod < 1 || mod >= I3_MAX_MODS || dlc < 2) return true;
+        if (mod < 1 || mod >= I3_MAX_MODS || dlc < 2)
+            return true;
         i3data[bus][mod].temp[0]    = (float)msg.data[0] - 40.0f;
         i3data[bus][mod].temp[1]    = (float)msg.data[1] - 40.0f;
         i3data[bus][mod].lastSeenMs = millis();
@@ -430,56 +445,67 @@ bool CANManager::decodeVW(int bus, const CanFrame &msg)
 
     int module, sub;
     if (!msg.extended && vwCellIdToModule(id, module, sub)) {
-        if (module < 1 || module > VW_MAX_MODS) return true;
-        if (!vwCellFrameValid(sub, msg.data, dlc)) return true;
+        if (module < 1 || module > VW_MAX_MODS)
+            return true;
+        if (!vwCellFrameValid(sub, msg.data, dlc))
+            return true;
         uint16_t mv[4];
         int n = vwDecodeCells(sub, msg.data, mv);
         VwCellAcc &acc = vwAcc[bus][module];
-        if (sub == 3) acc.cellMv[12] = mv[0];
-        else for (int c = 0; c < n; c++) acc.cellMv[sub * 4 + c] = mv[c];
+        if (sub == 3)
+            acc.cellMv[12] = mv[0];
+        else
+            for (int cell = 0; cell < n; cell++)
+                acc.cellMv[sub * 4 + cell] = mv[cell];
         acc.framesRx |= (1 << sub);
         acc.subSeen  |= (1 << sub);
         // Presence: cells 1-8 (sub 0 and 1) both arrived -> publish the module.
         if (vwPresenceComplete(acc.framesRx)) {
             int nc = vwCellsFromSubFrames(acc.subSeen);
-            VwSlaveData &d = vwData[bus][module];
-            d.numCells = (uint8_t)nc;
-            for (int c = 0; c < nc && c < VW_CELLS_PER_MOD; c++)
-                d.cellV[c] = acc.cellMv[c] * 0.001f;
-            d.fresh      = true;
-            d.lastSeenMs = millis();
+            VwSlaveData &slave = vwData[bus][module];
+            slave.numCells = (uint8_t)nc;
+            for (int cell = 0; cell < nc && cell < VW_CELLS_PER_MOD; cell++)
+                slave.cellV[cell] = acc.cellMv[cell] * 0.001f;
+            slave.fresh      = true;
+            slave.lastSeenMs = millis();
             acc.framesRx = 0;   // begin a fresh presence window
         }
         return true;
     }
     if (msg.extended && id >= VW_TEMP1_ID_MIN && id <= VW_TEMP1_ID_MAX) {
-        int m = vwTemp1Module(id);
-        if (m < 1 || m > VW_MAX_MODS) return true;
-        VwTempResult r;
-        if (vwDecodeTemp1(msg.data, dlc, r)) {
-            VwSlaveData &d = vwData[bus][m];
-            for (int t = 0; t < VW_TEMPS_PER_MOD; t++)
-                if (r.state[t] != VW_T_UNCHANGED) d.temp[t] = r.t[t];
-            if (r.hasBalstat) d.balMask = (uint16_t)r.balstat;
-            d.lastSeenMs = millis();
+        int mod = vwTemp1Module(id);
+        if (mod < 1 || mod > VW_MAX_MODS)
+            return true;
+        VwTempResult result;
+        if (vwDecodeTemp1(msg.data, dlc, result)) {
+            VwSlaveData &slave = vwData[bus][mod];
+            for (int sensor = 0; sensor < VW_TEMPS_PER_MOD; sensor++)
+                if (result.state[sensor] != VW_T_UNCHANGED)
+                    slave.temp[sensor] = result.t[sensor];
+            if (result.hasBalstat)
+                slave.balMask = (uint16_t)result.balstat;
+            slave.lastSeenMs = millis();
         }
         return true;
     }
     if (msg.extended && id >= VW_TEMP2_ID_MIN && id <= VW_TEMP2_ID_MAX) {
-        int m = vwTemp2Module(id);
-        if (m < 1 || m > VW_MAX_MODS) return true;
-        VwTempResult r;
-        if (vwDecodeTemp2(msg.data, dlc, r)) {
-            vwData[bus][m].temp[0]    = r.t[0];
-            vwData[bus][m].lastSeenMs = millis();
+        int mod = vwTemp2Module(id);
+        if (mod < 1 || mod > VW_MAX_MODS)
+            return true;
+        VwTempResult result;
+        if (vwDecodeTemp2(msg.data, dlc, result)) {
+            vwData[bus][mod].temp[0]    = result.t[0];
+            vwData[bus][mod].lastSeenMs = millis();
         }
         return true;
     }
     if (msg.extended && id >= VW_BALSTAT_ID_MIN && id <= VW_BALSTAT_ID_MAX) {
-        int m = vwBalstatModule(id);
-        if (m < 1 || m > VW_MAX_MODS) return true;
+        int mod = vwBalstatModule(id);
+        if (mod < 1 || mod > VW_MAX_MODS)
+            return true;
         uint32_t bs;
-        if (vwDecodeBalstat(msg.data, dlc, bs)) vwData[bus][m].balMask = (uint16_t)bs;
+        if (vwDecodeBalstat(msg.data, dlc, bs))
+            vwData[bus][mod].balMask = (uint16_t)bs;
         return true;
     }
     return false;   // not a VW slave frame -> fall through to log
@@ -492,24 +518,27 @@ bool CANManager::decodeVW(int bus, const CanFrame &msg)
 // ==========================================================================
 bool CANManager::decodePacifica(int bus, const CanFrame &msg)
 {
-    if (msg.extended) return false;
+    if (msg.extended)
+        return false;
     uint32_t id  = msg.id;
     uint8_t  dlc = msg.len;
 
     int module, sub;
     if (pacCellIdToModule(id, module, sub)) {
-        if (module < 1 || module > PAC_MAX_MODS) return true;
+        if (module < 1 || module > PAC_MAX_MODS)
+            return true;
         uint16_t mv[4];
         if (pacDecodeCells(msg.data, dlc, mv) == 4) {
             PacCellAcc &acc = pacAcc[bus][module];
-            for (int c = 0; c < 4; c++) acc.cellMv[sub * 4 + c] = mv[c];
+            for (int cell = 0; cell < 4; cell++)
+                acc.cellMv[sub * 4 + cell] = mv[cell];
             acc.framesRx |= (1 << sub);
             if (acc.framesRx == 0x0F) {   // all four sub-frames = 16 cells
-                PacSlaveData &d = pacData[bus][module];
-                for (int c = 0; c < PAC_CELLS_PER_MOD; c++)
-                    d.cellV[c] = acc.cellMv[c] * 0.001f;
-                d.fresh      = true;
-                d.lastSeenMs = millis();
+                PacSlaveData &slave = pacData[bus][module];
+                for (int cell = 0; cell < PAC_CELLS_PER_MOD; cell++)
+                    slave.cellV[cell] = acc.cellMv[cell] * 0.001f;
+                slave.fresh      = true;
+                slave.lastSeenMs = millis();
                 acc.framesRx = 0;
             }
         }
@@ -517,14 +546,15 @@ bool CANManager::decodePacifica(int bus, const CanFrame &msg)
     }
     int firstMod = pacTempIdFirstModule(id);
     if (firstMod) {
-        float t[6];
-        if (pacDecodeTemps(msg.data, dlc, t)) {
-            for (int i = 0; i < 3; i++) {
-                int m = firstMod + i;
-                if (m < 1 || m > PAC_MAX_MODS) continue;
-                pacData[bus][m].temp[0]    = t[2 * i];
-                pacData[bus][m].temp[1]    = t[2 * i + 1];
-                pacData[bus][m].lastSeenMs = millis();
+        float temps[6];
+        if (pacDecodeTemps(msg.data, dlc, temps)) {
+            for (int offset = 0; offset < 3; offset++) {
+                int mod = firstMod + offset;
+                if (mod < 1 || mod > PAC_MAX_MODS)
+                    continue;
+                pacData[bus][mod].temp[0]    = temps[2 * offset];
+                pacData[bus][mod].temp[1]    = temps[2 * offset + 1];
+                pacData[bus][mod].lastSeenMs = millis();
             }
         }
         return true;
@@ -539,7 +569,8 @@ bool CANManager::decodePacifica(int bus, const CanFrame &msg)
 // ==========================================================================
 bool CANManager::decodeFiat500e(int bus, const CanFrame &msg)
 {
-    if (msg.extended) return false;
+    if (msg.extended)
+        return false;
     uint32_t id  = msg.id;
     uint8_t  dlc = msg.len;
 
@@ -551,11 +582,12 @@ bool CANManager::decodeFiat500e(int bus, const CanFrame &msg)
             uint16_t mv[FIAT_MAX_CELLS_PER_MOD];
             int n = fiatDecodeCells(tp.buf, tp.len, mod0, mv, FIAT_MAX_CELLS_PER_MOD);
             if (n > 0) {
-                Fiat500eSlaveData &d = fiatData[bus][addr];
-                d.numCells = (uint8_t)n;
-                for (int c = 0; c < n; c++) d.cellV[c] = mv[c] * 0.001f;
-                d.fresh      = true;
-                d.lastSeenMs = millis();
+                Fiat500eSlaveData &slave = fiatData[bus][addr];
+                slave.numCells = (uint8_t)n;
+                for (int cell = 0; cell < n; cell++)
+                    slave.cellV[cell] = mv[cell] * 0.001f;
+                slave.fresh      = true;
+                slave.lastSeenMs = millis();
             }
         }
         return true;
@@ -564,22 +596,27 @@ bool CANManager::decodeFiat500e(int bus, const CanFrame &msg)
 }
 
 bool  CANManager::getChargerActive() const {
-    if (lastChargerSeen == 0) return false;
+    if (lastChargerSeen == 0)
+        return false;
     return (millis() - lastChargerSeen) < CHARGER_TIMEOUT_MS;
 }
 float CANManager::getCanCurrentA()    const { return canCurrentA; }
 bool  CANManager::hasExternalDevice() const { return externalDeviceSeen; }
 
 uint32_t CANManager::getI3LastSeen(int bus, int addr) const {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return 0;
-    if (addr < 1 || addr >= I3_MAX_MODS)  return 0;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return 0;
+    if (addr < 1 || addr >= I3_MAX_MODS)
+        return 0;
     return i3data[bus][addr].lastSeenMs;
 }
 
 bool CANManager::getI3SlaveData(int bus, int addr, I3SlaveData &out)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
-    if (addr < 1 || addr >= I3_MAX_MODS)  return false;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return false;
+    if (addr < 1 || addr >= I3_MAX_MODS)
+        return false;
     out = i3data[bus][addr];
     i3data[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
@@ -587,8 +624,10 @@ bool CANManager::getI3SlaveData(int bus, int addr, I3SlaveData &out)
 
 bool CANManager::getVwSlaveData(int bus, int addr, VwSlaveData &out)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
-    if (addr < 1 || addr > VW_MAX_MODS)  return false;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return false;
+    if (addr < 1 || addr > VW_MAX_MODS)
+        return false;
     out = vwData[bus][addr];
     vwData[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
@@ -596,8 +635,10 @@ bool CANManager::getVwSlaveData(int bus, int addr, VwSlaveData &out)
 
 bool CANManager::getPacSlaveData(int bus, int addr, PacSlaveData &out)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
-    if (addr < 1 || addr > PAC_MAX_MODS) return false;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return false;
+    if (addr < 1 || addr > PAC_MAX_MODS)
+        return false;
     out = pacData[bus][addr];
     pacData[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
@@ -605,8 +646,10 @@ bool CANManager::getPacSlaveData(int bus, int addr, PacSlaveData &out)
 
 bool CANManager::getFiat500eSlaveData(int bus, int addr, Fiat500eSlaveData &out)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES) return false;
-    if (addr < 1 || addr > FIAT_MAX_MODS) return false;
+    if (bus < 0 || bus >= MAX_CAN_BUSES)
+        return false;
+    if (addr < 1 || addr > FIAT_MAX_MODS)
+        return false;
     out = fiatData[bus][addr];
     fiatData[bus][addr].fresh = false;
     return out.lastSeenMs > 0;
@@ -699,19 +742,23 @@ uint8_t CANManager::miniEChecksum(uint32_t msgId, const uint8_t *buf, uint8_t le
     canmes[0] = (msgId >> 8) & 0xFF;
     canmes[1] =  msgId       & 0xFF;
     int meslen = len + 1;
-    for (int i = 0; i < len - 1; i++) canmes[i + 2] = buf[i];
+    for (int i = 0; i < len - 1; i++)
+        canmes[i + 2] = buf[i];
     return crc8.get_crc8(canmes, meslen, miniE_finalxor[idx % 12]);
 }
 
 void CANManager::sendMiniECommand(int bus)
 {
-    if (!running) return;
+    if (!running)
+        return;
 
-    if (miniE_mescycle[bus] > 0x0F) miniE_mescycle[bus] = 0;
+    if (miniE_mescycle[bus] > 0x0F)
+        miniE_mescycle[bus] = 0;
 
     if (miniE_nextmes[bus] >= 0x0C) {
         miniE_nextmes[bus] = 0;
-        if (miniE_testcycle[bus] < 4) miniE_testcycle[bus]++;
+        if (miniE_testcycle[bus] < 4)
+            miniE_testcycle[bus]++;
     }
 
     uint32_t msgId = MINIE_CMD_BASE | miniE_nextmes[bus];
@@ -728,7 +775,8 @@ void CANManager::sendMiniECommand(int bus)
     }
     buf[5] = 0x00;
     buf[6] = miniE_mescycle[bus] << 4;
-    if (miniE_testcycle[bus] == 2) buf[6] |= 0x04;
+    if (miniE_testcycle[bus] == 2)
+        buf[6] |= 0x04;
     buf[7] = miniEChecksum(msgId, buf, 8, miniE_nextmes[bus]);
 
     sendFrame(bus, msgId, buf, 8);
@@ -755,7 +803,8 @@ void CANManager::sendMiniECommand(int bus)
 // =============================================================================
 void CANManager::sendBMWI3Command(int bus)
 {
-    if (!running) return;
+    if (!running)
+        return;
 
     uint8_t d4;
     uint8_t counter;
@@ -806,7 +855,8 @@ void CANManager::sendBMWI3Command(int bus)
 // Manual BMWI3 balance test accessors. addr is the 1-based module index (CSC id+1).
 void CANManager::setI3BalanceTarget(int bus, int addr, uint16_t targetMv, uint8_t enByte)
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return;
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS)
+        return;
     i3BalTargetMv[bus][addr] = targetMv;
     i3BalEnByte[bus][addr]   = enByte;
     if (targetMv)
@@ -817,13 +867,15 @@ void CANManager::setI3BalanceTarget(int bus, int addr, uint16_t targetMv, uint8_
 
 uint16_t CANManager::getI3BalanceTarget(int bus, int addr) const
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return 0;
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS)
+        return 0;
     return i3BalTargetMv[bus][addr];
 }
 
 uint16_t CANManager::getI3BalMask(int bus, int addr) const
 {
-    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS) return 0;
+    if (bus < 0 || bus >= MAX_CAN_BUSES || addr < 1 || addr >= I3_MAX_MODS)
+        return 0;
     return i3data[bus][addr].balMask;
 }
 
@@ -834,7 +886,8 @@ uint16_t CANManager::getI3BalMask(int bus, int addr) const
 // =============================================================================
 void CANManager::sendVWPoll(int bus)
 {
-    if (!running) return;
+    if (!running)
+        return;
     sendFrame(bus, VW_POLL_ID, VW_POLL_FRAME_1, 8);
     delay(1);
     sendFrame(bus, VW_POLL_ID, VW_POLL_FRAME_2, 8);
@@ -859,8 +912,10 @@ void CANManager::pacificaWake()
 
 void CANManager::sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t len, bool extended)
 {
-    if (!running) return;
-    if (bus < 0 || bus >= MAX_CAN_BUSES || !backends[bus]) return;
+    if (!running)
+        return;
+    if (bus < 0 || bus >= MAX_CAN_BUSES || !backends[bus])
+        return;
 
     CanFrame f;
     f.id       = id;
@@ -872,7 +927,8 @@ void CANManager::sendFrame(int bus, uint32_t id, const uint8_t *data, uint8_t le
     // transmit() returns false only if the controller was not in a transmittable
     // state (e.g. bus-off) - in which case nothing went out, so skip the WiFi
     // log too, matching the pre-refactor early-return behaviour.
-    if (!backends[bus]->transmit(f)) return;
+    if (!backends[bus]->transmit(f))
+        return;
     wifiLogCAN((uint8_t)bus, id, f.data, f.len);
 }
 
@@ -885,11 +941,13 @@ static constexpr uint32_t PACK_STALE_TX_MS = 3000;
 
 void CANManager::sendBatterySummary()
 {
-    if (!running) return;
+    if (!running)
+        return;
     // No external device on the vehicle bus means nothing ACKs these frames; the
     // controller then walks to bus-off. Stay silent until a vehicle/charger frame
     // is seen (externalDeviceSeen; CSC traffic does not count).
-    if (!hasExternalDevice()) return;
+    if (!hasExternalDevice())
+        return;
     const int vbus = settings.vehicleBus;   // Victron/SimpBMS frames go on the vehicle bus
     float packV   = bms.getPackVoltage();
     float lowC    = bms.getLowCellVolt();
@@ -925,7 +983,8 @@ void CANManager::sendBatterySummary()
     data[2]=hiMV&0xFF;  data[3]=(hiMV>>8)&0xFF;
     data[4]=minTK&0xFF; data[5]=(minTK>>8)&0xFF;
     data[6]=maxTK&0xFF; data[7]=(maxTK>>8)&0xFF;
-    if (!packStale) sendFrame(vbus, 0x373, data, 8);
+    if (!packStale)
+        sendFrame(vbus, 0x373, data, 8);
 
     // 0x351 - charge/discharge voltage limits. Per-cell setpoint * series cells.
     int16_t cvh = (int16_t)(settings.OverVSetpoint  * seriesCells * 10.0f);
@@ -940,22 +999,28 @@ void CANManager::sendBatterySummary()
     memset(data,0,8);
     data[0]=soc16&0xFF; data[1]=(soc16>>8)&0xFF; data[2]=soh&0xFF; data[3]=(soh>>8)&0xFF;
     data[4]=socEx&0xFF; data[5]=(socEx>>8)&0xFF; data[6]=(socEx>>16)&0xFF; data[7]=(socEx>>24)&0xFF;
-    if (!packStale) sendFrame(vbus, 0x355, data, 8);
+    if (!packStale)
+        sendFrame(vbus, 0x355, data, 8);
     // 0x356
     int16_t pv10=(int16_t)(packV*100.0f), curr10=(int16_t)(canCurrentA*10.0f), t10=(int16_t)(avgT*10.0f);
     memset(data,0,8);
     data[0]=pv10&0xFF; data[1]=(pv10>>8)&0xFF; data[2]=curr10&0xFF; data[3]=(curr10>>8)&0xFF;
     data[4]=t10&0xFF;  data[5]=(t10>>8)&0xFF;
-    if (!packStale) sendFrame(vbus, 0x356, data, 8);
+    if (!packStale)
+        sendFrame(vbus, 0x356, data, 8);
     // 0x35A
     memset(data,0,8);
-    if (highC > settings.OverVSetpoint  - 0.05f) data[0] |= 0x04;
-    if (lowC  < settings.UnderVSetpoint + 0.05f) data[0] |= 0x08;
-    if (faulted) data[1] |= 0x04;
+    if (highC > settings.OverVSetpoint  - 0.05f)
+        data[0] |= 0x04;
+    if (lowC  < settings.UnderVSetpoint + 0.05f)
+        data[0] |= 0x08;
+    if (faulted)
+        data[1] |= 0x04;
     sendFrame(vbus, 0x35A, data, 8);
     // 0x35E
     const char *mfr = "BMWI3BMS"; memset(data,0x20,8);
-    for (int i=0;i<8;i++) data[i]=mfr[i];
+    for (int i=0;i<8;i++)
+        data[i]=mfr[i];
     sendFrame(vbus, 0x35E, data, 8);
     // 0x35F
     memset(data,0,8); data[0]='L'; data[1]='I'; data[4]=0x01;

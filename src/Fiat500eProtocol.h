@@ -40,8 +40,10 @@
 // ---------------------------------------------------------------------------
 inline int fiatCscIdToModule(uint32_t id)
 {
-    if (id < FIAT_CSC_ID_MIN || id > FIAT_CSC_ID_MAX) return -1;
-    if (((id - FIAT_CSC_ID_MIN) & 1) != 0) return -1;   // request/other IDs are even
+    if (id < FIAT_CSC_ID_MIN || id > FIAT_CSC_ID_MAX)
+        return -1;
+    if (((id - FIAT_CSC_ID_MIN) & 1) != 0)
+        return -1;  // request/other IDs are even
     return (int)((id - FIAT_CSC_ID_MIN) / 2);
 }
 
@@ -51,7 +53,8 @@ inline int fiatCscIdToModule(uint32_t id)
 inline int fiatCellCount(int module)
 {
     static const uint8_t kCells[FIAT_MAX_MODS] = { 12, 10, 10, 10, 10, 10, 11, 12, 12 };
-    if (module < 0 || module >= FIAT_MAX_MODS) return 0;
+    if (module < 0 || module >= FIAT_MAX_MODS)
+        return 0;
     return kCells[module];
 }
 
@@ -73,7 +76,8 @@ struct FiatIsoTp {
 // ---------------------------------------------------------------------------
 inline bool fiatIsoTpFeed(FiatIsoTp &st, const uint8_t *d, uint8_t dlc)
 {
-    if (dlc == 0) return false;
+    if (dlc == 0)
+        return false;
     uint8_t type = d[0] >> 4;
 
     if (type == 1) {                                  // first frame
@@ -82,16 +86,20 @@ inline bool fiatIsoTpFeed(FiatIsoTp &st, const uint8_t *d, uint8_t dlc)
         st.len    = length;
         st.got    = 0;
         st.seq    = 1;
-        if (!st.active) return false;
-        for (int i = 2; i < 8 && st.got < st.len; i++) st.buf[st.got++] = d[i];
+        if (!st.active)
+            return false;
+        for (int i = 2; i < 8 && st.got < st.len; i++)
+            st.buf[st.got++] = d[i];
         return st.got >= st.len;                       // tiny messages can complete here
     }
 
     if (type == 2) {                                  // consecutive frame
-        if (!st.active) return false;
+        if (!st.active)
+            return false;
         if ((d[0] & 0x0F) != st.seq) { st.active = false; return false; }   // out-of-order -> drop
         st.seq = (uint8_t)((st.seq + 1) & 0x0F);
-        for (int i = 1; i < dlc && st.got < st.len; i++) st.buf[st.got++] = d[i];
+        for (int i = 1; i < dlc && st.got < st.len; i++)
+            st.buf[st.got++] = d[i];
         if (st.got >= st.len) { st.active = false; return true; }
         return false;
     }
@@ -130,11 +138,14 @@ inline uint16_t fiatCellRaw(const uint8_t *buf, int c)
 inline int fiatDecodeCells(const uint8_t *buf, uint16_t len, int module,
                            uint16_t *mv, int maxCells)
 {
-    if (!fiatIsCellMessage(buf, len)) return 0;
+    if (!fiatIsCellMessage(buf, len))
+        return 0;
     int n = fiatCellCount(module);
-    if (n <= 0 || n > maxCells) return 0;
+    if (n <= 0 || n > maxCells)
+        return 0;
     int needBits = FIAT_CELL_DATA_OFFSET * 8 + n * FIAT_CELL_BITS;
-    if ((int)len * 8 < needBits) return 0;
+    if ((int)len * 8 < needBits)
+        return 0;
     for (int c = 0; c < n; c++) {
         float v = (float)fiatCellRaw(buf, c) * FIAT_CELL_SCALE + FIAT_CELL_OFFSET;
         mv[c] = (uint16_t)(v < 0 ? 0 : v);

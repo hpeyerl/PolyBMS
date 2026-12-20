@@ -34,8 +34,10 @@ static volatile int s_encCount = 0;
 static void IRAM_ATTR encIsr()
 {
     // On an A edge, B level gives direction.
-    if (digitalRead(ENC_B_PIN) == digitalRead(ENC_A_PIN)) s_encCount++;
-    else                                                  s_encCount--;
+    if (digitalRead(ENC_B_PIN) == digitalRead(ENC_A_PIN))
+        s_encCount++;
+    else
+        s_encCount--;
 }
 
 static void lvglFlush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *colors)
@@ -85,7 +87,8 @@ bool M5DialDisplay::begin()
 
 void M5DialDisplay::tick()
 {
-    if (!initialized_) return;
+    if (!initialized_)
+        return;
 
     uint32_t now = millis();
 
@@ -97,8 +100,12 @@ void M5DialDisplay::tick()
     int delta = step - lastEncStep_;
     if (delta != 0) {
         lastEncStep_ = step;
-        if (delta > 0) for (int i = 0; i < delta;  i++) ui_.nextPage();
-        else           for (int i = 0; i < -delta; i++) ui_.prevPage();
+        if (delta > 0)
+            for (int i = 0; i < delta; i++)
+                ui_.nextPage();
+        else
+            for (int i = 0; i < -delta; i++)
+                ui_.prevPage();
     }
 
     // Button (active low): short press -> pack page.

@@ -51,12 +51,14 @@ void BMSModule::setModuleVoltage(float v) { moduleVolt = v; }
 
 void BMSModule::setCellVoltage(int cell, float v)
 {
-    if (cell >= 0 && cell < BMS_MAX_CELLS) cellVolt[cell] = v;
+    if (cell >= 0 && cell < BMS_MAX_CELLS)
+        cellVolt[cell] = v;
 }
 
 void BMSModule::setTemperature(int idx, float t)
 {
-    if (idx >= 0 && idx < BMS_MAX_TEMPS) temperatures[idx] = t;
+    if (idx >= 0 && idx < BMS_MAX_TEMPS)
+        temperatures[idx] = t;
 }
 
 // ---------------------------------------------------------------------------
@@ -70,13 +72,15 @@ float   BMSModule::getModuleVoltage() const { return moduleVolt; }
 
 float BMSModule::getCellVoltage(int cell) const
 {
-    if (cell < 0 || cell >= numCells) return 0.0f;
+    if (cell < 0 || cell >= numCells)
+        return 0.0f;
     return cellVolt[cell];
 }
 
 float BMSModule::getTemperature(int idx) const
 {
-    if (idx < 0 || idx >= numTemps) return 0.0f;
+    if (idx < 0 || idx >= numTemps)
+        return 0.0f;
     return temperatures[idx];
 }
 
@@ -84,7 +88,8 @@ float BMSModule::getLowCellV() const
 {
     float lo = 9999.0f;
     for (int i = 0; i < numCells; i++)
-        if (cellVolt[i] > ignoreCell && cellVolt[i] < lo) lo = cellVolt[i];
+        if (cellVolt[i] > ignoreCell && cellVolt[i] < lo)
+            lo = cellVolt[i];
     return (lo < 9999.0f) ? lo : 0.0f;
 }
 
@@ -92,7 +97,8 @@ float BMSModule::getHighCellV() const
 {
     float hi = -9999.0f;
     for (int i = 0; i < numCells; i++)
-        if (cellVolt[i] > ignoreCell && cellVolt[i] > hi) hi = cellVolt[i];
+        if (cellVolt[i] > ignoreCell && cellVolt[i] > hi)
+            hi = cellVolt[i];
     return (hi > -9999.0f) ? hi : 0.0f;
 }
 
@@ -106,30 +112,44 @@ float BMSModule::getAverageV() const
 
 float BMSModule::getLowTemp() const
 {
-    if (sensorSel == 1) return numTemps > 0 ? temperatures[0] : 0.0f;
-    if (sensorSel == 2) return numTemps > 1 ? temperatures[1] : 0.0f;
-    if (numTemps == 0) return 0.0f;
+    if (sensorSel == 1)
+        return numTemps > 0 ? temperatures[0] : 0.0f;
+    if (sensorSel == 2)
+        return numTemps > 1 ? temperatures[1] : 0.0f;
+    if (numTemps == 0)
+        return 0.0f;
     float lo = temperatures[0];
-    for (int i = 1; i < numTemps; i++) if (temperatures[i] < lo) lo = temperatures[i];
+    for (int i = 1; i < numTemps; i++)
+        if (temperatures[i] < lo)
+            lo = temperatures[i];
     return lo;
 }
 
 float BMSModule::getHighTemp() const
 {
-    if (sensorSel == 1) return numTemps > 0 ? temperatures[0] : 0.0f;
-    if (sensorSel == 2) return numTemps > 1 ? temperatures[1] : 0.0f;
-    if (numTemps == 0) return 0.0f;
+    if (sensorSel == 1)
+        return numTemps > 0 ? temperatures[0] : 0.0f;
+    if (sensorSel == 2)
+        return numTemps > 1 ? temperatures[1] : 0.0f;
+    if (numTemps == 0)
+        return 0.0f;
     float hi = temperatures[0];
-    for (int i = 1; i < numTemps; i++) if (temperatures[i] > hi) hi = temperatures[i];
+    for (int i = 1; i < numTemps; i++)
+        if (temperatures[i] > hi)
+            hi = temperatures[i];
     return hi;
 }
 
 float BMSModule::getAvgTemp() const
 {
-    if (sensorSel == 1) return numTemps > 0 ? temperatures[0] : 0.0f;
-    if (sensorSel == 2) return numTemps > 1 ? temperatures[1] : 0.0f;
-    if (numTemps == 0) return 0.0f;
+    if (sensorSel == 1)
+        return numTemps > 0 ? temperatures[0] : 0.0f;
+    if (sensorSel == 2)
+        return numTemps > 1 ? temperatures[1] : 0.0f;
+    if (numTemps == 0)
+        return 0.0f;
     float sum = 0.0f;
-    for (int i = 0; i < numTemps; i++) sum += temperatures[i];
+    for (int i = 0; i < numTemps; i++)
+        sum += temperatures[i];
     return sum / numTemps;
 }

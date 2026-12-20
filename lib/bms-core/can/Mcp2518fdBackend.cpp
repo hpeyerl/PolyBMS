@@ -30,7 +30,8 @@ bool Mcp2518fdBackend::begin(const CanBackendConfig &cfg)
 {
     cfg_ = cfg;
     SPI.begin(cfg.sckPin, cfg.misoPin, cfg.mosiPin, cfg.csPin);
-    if (!mcp_) mcp_ = new ACAN2517FD(cfg.csPin, SPI, cfg.intPin);
+    if (!mcp_)
+        mcp_ = new ACAN2517FD(cfg.csPin, SPI, cfg.intPin);
     g_mcp2518 = mcp_;
 
     ACAN2517FDSettings settings(oscFor(cfg.oscFreq), cfg.baud, DataBitRateFactor::x1);
@@ -50,7 +51,8 @@ void Mcp2518fdBackend::end() { running_ = false; }
 
 bool Mcp2518fdBackend::receive(CanFrame &out, uint32_t timeoutMs)
 {
-    if (!running_ || !mcp_) return false;
+    if (!running_ || !mcp_)
+        return false;
     uint32_t start = millis();
     for (;;) {
         if (mcp_->available()) {
@@ -64,14 +66,16 @@ bool Mcp2518fdBackend::receive(CanFrame &out, uint32_t timeoutMs)
                 return true;
             }
         }
-        if (millis() - start >= timeoutMs) return false;
+        if (millis() - start >= timeoutMs)
+            return false;
         delay(1);
     }
 }
 
 bool Mcp2518fdBackend::transmit(const CanFrame &f)
 {
-    if (!running_ || !mcp_) return false;
+    if (!running_ || !mcp_)
+        return false;
     CANFDMessage m;
     m.id   = f.id;
     m.ext  = f.extended;
@@ -84,7 +88,8 @@ bool Mcp2518fdBackend::transmit(const CanFrame &f)
 
 CanPollResult Mcp2518fdBackend::poll()
 {
-    if (!running_ || !mcp_) return CanPollResult::Idle;
+    if (!running_ || !mcp_)
+        return CanPollResult::Idle;
     // CiTREC bit 20 (TXBO) = transmitter bus-off. Unlike TWAI there is no driver
     // auto-recovery, so detect it and recover by cycling the mode. Left unhandled
     // the controller stays off and takes RX down with it.

@@ -53,7 +53,8 @@ bool TwaiBackend::begin(const CanBackendConfig &cfg)
 
 void TwaiBackend::end()
 {
-    if (!running_) return;
+    if (!running_)
+        return;
     twai_stop();
     twai_driver_uninstall();
     running_ = false;
@@ -62,7 +63,8 @@ void TwaiBackend::end()
 bool TwaiBackend::receive(CanFrame &out, uint32_t timeoutMs)
 {
     twai_message_t m;
-    if (twai_receive(&m, pdMS_TO_TICKS(timeoutMs)) != ESP_OK) return false;
+    if (twai_receive(&m, pdMS_TO_TICKS(timeoutMs)) != ESP_OK)
+        return false;
     out.id       = m.identifier;
     out.extended = m.extd;
     out.len      = (m.data_length_code <= 8) ? m.data_length_code : 8;

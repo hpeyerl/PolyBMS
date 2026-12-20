@@ -68,7 +68,8 @@ static bool stylesCreated = false;
 
 static void createStyles()
 {
-    if (stylesCreated) return;
+    if (stylesCreated)
+        return;
     stylesCreated = true;
 
     lv_style_init(&styleSmall);
@@ -151,12 +152,14 @@ void BmsLvglUi::homePage()
 
 void BmsLvglUi::serviceDirty()
 {
-    if (!dirty_) return;
+    if (!dirty_)
+        return;
     dirty_ = false;
 
     refreshLiveHandles();
     int pc = pageCount();
-    if (currentPage_ < 0 || currentPage_ >= pc) currentPage_ = 0;
+    if (currentPage_ < 0 || currentPage_ >= pc)
+        currentPage_ = 0;
 
     if (currentPage_ == 0) {
         updatePackPage();
@@ -169,7 +172,8 @@ void BmsLvglUi::serviceDirty()
 
 void BmsLvglUi::showStartup(const char *msg)
 {
-    if (!packPage.voltLabel) return;
+    if (!packPage.voltLabel)
+        return;
     lv_label_set_text(packPage.voltLabel, msg);
     lv_task_handler();
 }
@@ -385,8 +389,10 @@ void BmsLvglUi::updatePackPage()
     bool  fault = bms.isFaultedState();
     int   nMods = bms.getNumModules();
     float socPct = bms.getSoCPercent();
-    if (socPct > 100.0f) socPct = 100.0f;
-    if (socPct < 0.0f)   socPct = 0.0f;
+    if (socPct > 100.0f)
+        socPct = 100.0f;
+    if (socPct < 0.0f)
+        socPct = 0.0f;
 
     char buf[48];
 
@@ -451,7 +457,8 @@ void BmsLvglUi::updateModulePage(int handle)
     lv_label_set_text(modPage.titleLabel, buf);
 
     int activeCells = mod.getNumCells();
-    if (activeCells > MAX_CELLS_DISPLAY) activeCells = MAX_CELLS_DISPLAY;
+    if (activeCells > MAX_CELLS_DISPLAY)
+        activeCells = MAX_CELLS_DISPLAY;
     uint16_t balMask = mod.getBalanceMask();
 
     for (int i = 0; i < MAX_CELLS_DISPLAY; i++) {
@@ -480,10 +487,14 @@ void BmsLvglUi::updateModulePage(int handle)
     float t1 = mod.getTemperature(0);
     float t2 = mod.getTemperature(1);
     char t1s[10], t2s[10];
-    if (t1 > settings.IgnoreTempThresh) snprintf(t1s, sizeof(t1s), "%.1fC", t1);
-    else                                 snprintf(t1s, sizeof(t1s), "--");
-    if (t2 > settings.IgnoreTempThresh) snprintf(t2s, sizeof(t2s), "%.1fC", t2);
-    else                                 snprintf(t2s, sizeof(t2s), "--");
+    if (t1 > settings.IgnoreTempThresh)
+        snprintf(t1s, sizeof(t1s), "%.1fC", t1);
+    else
+        snprintf(t1s, sizeof(t1s), "--");
+    if (t2 > settings.IgnoreTempThresh)
+        snprintf(t2s, sizeof(t2s), "%.1fC", t2);
+    else
+        snprintf(t2s, sizeof(t2s), "--");
     snprintf(buf, sizeof(buf), "T1:%s  T2:%s", t1s, t2s);
     lv_label_set_text(modPage.tempLabel, buf);
 

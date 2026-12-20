@@ -37,7 +37,8 @@ Mcp2515Backend::Mcp2515Backend() : running_(false), mcp_(nullptr)
 
 Mcp2515Backend::~Mcp2515Backend()
 {
-    if (mcp_) delete mcp_;
+    if (mcp_)
+        delete mcp_;
 }
 
 bool Mcp2515Backend::begin(const CanBackendConfig &cfg)
@@ -46,7 +47,8 @@ bool Mcp2515Backend::begin(const CanBackendConfig &cfg)
     // Remap the SPI bus to the board's MCP2515 pins, then hand CS to the library
     // (which drives the global SPI instance).
     SPI.begin(cfg.sckPin, cfg.misoPin, cfg.mosiPin, cfg.csPin);
-    if (!mcp_) mcp_ = new MCP_CAN(cfg.csPin);
+    if (!mcp_)
+        mcp_ = new MCP_CAN(cfg.csPin);
 
     if (mcp_->begin(MCP_ANY, speedConst(cfg.baud), oscConst(cfg.oscFreq)) != CAN_OK) {
         Logger::error("CAN(MCP2515): begin failed (CS=GPIO%d osc=%luHz)",
@@ -54,7 +56,8 @@ bool Mcp2515Backend::begin(const CanBackendConfig &cfg)
         return false;
     }
     mcp_->setMode(MCP_NORMAL);
-    if (cfg.intPin >= 0) pinMode(cfg.intPin, INPUT_PULLUP);
+    if (cfg.intPin >= 0)
+        pinMode(cfg.intPin, INPUT_PULLUP);
     running_ = true;
     return true;
 }
@@ -66,7 +69,8 @@ void Mcp2515Backend::end()
 
 bool Mcp2515Backend::receive(CanFrame &out, uint32_t timeoutMs)
 {
-    if (!running_ || !mcp_) return false;
+    if (!running_ || !mcp_)
+        return false;
     uint32_t start = millis();
     for (;;) {
         // INT low = RX buffer non-empty; fall back to polling checkReceive() if
@@ -85,14 +89,16 @@ bool Mcp2515Backend::receive(CanFrame &out, uint32_t timeoutMs)
                 return true;
             }
         }
-        if (millis() - start >= timeoutMs) return false;
+        if (millis() - start >= timeoutMs)
+            return false;
         delay(1);
     }
 }
 
 bool Mcp2515Backend::transmit(const CanFrame &f)
 {
-    if (!running_ || !mcp_) return false;
+    if (!running_ || !mcp_)
+        return false;
     uint8_t res = mcp_->sendMsgBuf(f.id, f.extended ? 1 : 0, f.len, (uint8_t *)f.data);
     if (res != CAN_OK)
         Logger::debug("CAN(MCP2515) TX err %d on ID 0x%03X", res, f.id);

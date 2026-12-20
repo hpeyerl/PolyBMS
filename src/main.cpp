@@ -82,14 +82,18 @@ void applySettings();
 // ---------------------------------------------------------------------------
 void stopWifiAndCan()
 {
-    if (can.isRunning())  can.end();
-    if (wifi.isRunning()) wifi.end();
+    if (can.isRunning())
+        can.end();
+    if (wifi.isRunning())
+        wifi.end();
 }
 
 void setCANEnabled(bool en)
 {
-    if (en  && !can.isRunning()) can.begin();
-    if (!en &&  can.isRunning()) can.end();
+    if (en  && !can.isRunning())
+        can.begin();
+    if (!en &&  can.isRunning())
+        can.end();
 }
 
 // ---------------------------------------------------------------------------
@@ -177,7 +181,8 @@ void setup()
 
     // On-board display frontend (M5 Dial etc.); no-op build on headless boards.
 #if defined(HAS_DISPLAY)
-    if (display.begin()) display.showStartup("Booting...");
+    if (display.begin())
+        display.showStartup("Booting...");
 #endif
 
     // WiFi (if enabled at boot)
@@ -304,10 +309,12 @@ void loop()
                 uint32_t newest = 0;
                 for (int m = 1; m < I3_MAX_MODS; m++) {
                     uint32_t ls = can.getI3LastSeen(b, m);
-                    if (ls > newest) newest = ls;
+                    if (ls > newest)
+                        newest = ls;
                 }
                 bool heard = (newest != 0) && (now - newest < 3000);
-                if (heard && !bmwReadyToTx[b]) lastBMWCmd[b] = now; // start timer on re-arm
+                if (heard && !bmwReadyToTx[b])
+                    lastBMWCmd[b] = now;  // start timer on re-arm
                 bmwReadyToTx[b] = heard;
                 if (bmwReadyToTx[b] && now - lastBMWCmd[b] >= 24) {
                     lastBMWCmd[b] = now;
@@ -338,7 +345,8 @@ void loop()
     console.loop();
 
     // --- WiFi housekeeping (AsyncWebServer is event-driven, loop is a no-op) ---
-    if (wifi.isRunning()) wifi.loop();
+    if (wifi.isRunning())
+        wifi.loop();
 
     // --- On-board display frontend (M5 Dial etc.) ---
 #if defined(HAS_DISPLAY)
@@ -404,12 +412,16 @@ static void sanitizeSettings()
     for (int b = 0; b < MAX_CAN_BUSES; b++)
         if (!cscVariantValid(settings.busVariant[b]))
             settings.busVariant[b] = DEFAULT_CSC_VARIANT;   // 0x00/0xFF/garbage -> NONE
-    if (settings.vehicleBus >= MAX_CAN_BUSES) settings.vehicleBus = 0;
+    if (settings.vehicleBus >= MAX_CAN_BUSES)
+        settings.vehicleBus = 0;
 
     // Parallel strings must be at least 1 to avoid divide-by-zero
-    if (settings.numParallel == 0) settings.numParallel = BMS_NUM_PARALLEL;
-    if (settings.numSeries   == 0) settings.numSeries   = BMS_NUM_SERIES;
-    if (settings.numCells    == 0) settings.numCells    = DEFAULT_NUM_CELLS;
+    if (settings.numParallel == 0)
+        settings.numParallel = BMS_NUM_PARALLEL;
+    if (settings.numSeries   == 0)
+        settings.numSeries   = BMS_NUM_SERIES;
+    if (settings.numCells    == 0)
+        settings.numCells    = DEFAULT_NUM_CELLS;
 
     // Voltage setpoints: reject obviously nonsensical values
     if (settings.OverVSetpoint  < 3.0f || settings.OverVSetpoint  > 4.5f)
@@ -460,7 +472,8 @@ static bool settingsMigrate(uint8_t fromVersion)
 
     // if (v == 0x25) { ...transform...; v = 0x26; }   <- next step goes here
 
-    if (v != EEPROM_VERSION) return false;   // reached a version we cannot upgrade past
+    if (v != EEPROM_VERSION)
+        return false;  // reached a version we cannot upgrade past
 
     settings.version  = EEPROM_VERSION;
     settings.checksum = settingsComputeChecksum(settings);

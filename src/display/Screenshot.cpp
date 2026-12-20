@@ -18,7 +18,8 @@ static size_t        s_len     = 0;
 
 void screenshotRequest()
 {
-    if (s_sending) return;      // don't disturb an in-flight transfer
+    if (s_sending)
+        return;  // don't disturb an in-flight transfer
     s_ready = false;
     s_req   = true;
 }
@@ -27,9 +28,11 @@ bool screenshotReady() { return s_ready; }
 
 const uint8_t *screenshotBeginSend(size_t *len)
 {
-    if (!s_ready || s_sending || !s_bmp) return nullptr;
+    if (!s_ready || s_sending || !s_bmp)
+        return nullptr;
     s_sending = true;           // blocks screenshotService() from freeing it
-    if (len) *len = s_len;
+    if (len)
+        *len = s_len;
     return s_bmp;
 }
 
@@ -57,12 +60,15 @@ static const uint32_t kHdr = 14 + 40 + 12;   // = 66, pixel data starts here
 
 void screenshotService()
 {
-    if (s_sending) return;      // never free/realloc under a live transfer
-    if (!s_req) return;
+    if (s_sending)
+        return;  // never free/realloc under a live transfer
+    if (!s_req)
+        return;
     s_req = false;
 
     lv_obj_t *scr = lv_scr_act();
-    if (!scr) return;
+    if (!scr)
+        return;
 
     // Drop any prior capture that was never sent before taking a new one.
     if (s_bmp) { free(s_bmp); s_bmp = nullptr; s_len = 0; s_ready = false; }
@@ -73,7 +79,8 @@ void screenshotService()
     size_t total = kHdr + need;
     // Prefer PSRAM; fall back to internal heap on PSRAM-less parts (StampS3).
     uint8_t *bmp = (uint8_t *)heap_caps_malloc(total, MALLOC_CAP_SPIRAM);
-    if (!bmp) bmp = (uint8_t *)malloc(total);
+    if (!bmp)
+        bmp = (uint8_t *)malloc(total);
     if (!bmp) { Logger::error("screenshot: alloc %u failed", (unsigned)total); return; }
 
     // Snapshot writes RGB565 pixels straight into the buffer after the header.
@@ -117,7 +124,8 @@ void screenshotService()
 
 void screenshotService()
 {
-    if (!s_req) return;
+    if (!s_req)
+        return;
     s_req = false;
     Logger::error("screenshot: LV_USE_SNAPSHOT not enabled in this build");
 }
