@@ -268,6 +268,12 @@ uint32_t PackManager::packDataAgeMs()  const { return lastValidMs ? (millis() - 
 bool  PackManager::isFaultedState()    const { return isFaulted; }
 bool  PackManager::getBalanceInhibit() const { return balanceInhibit; }
 void  PackManager::setBalanceInhibit(bool inhibit) { balanceInhibit = inhibit; }
+
+int   PackManager::suggestedBleedTargetMv() const
+{
+    // lowCellVolt is always >= 0, so +0.5 before truncation rounds to nearest.
+    return (int)(getLowCellVolt() * 1000.0f + 0.5f) + BLEED_MARGIN_MV;
+}
 void  PackManager::setBatteryID(int id)  { batteryID = id; }
 void  PackManager::setPstrings(int p)    { Pstring = (p > 0) ? p : 1; }
 

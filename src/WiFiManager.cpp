@@ -117,6 +117,7 @@ h1{text-align:center;font-size:1.2rem;padding:.8rem;color:var(--ok)}
 .balctl{margin-top:.4rem}
 .bbtn{font-size:.72rem;padding:4px 9px;border:1px solid #38bdf8;background:transparent;color:#38bdf8;border-radius:6px;cursor:pointer}
 .bbtn.stop{border-color:#f59e0b;color:#f59e0b}
+.bbtn.muted{border-color:#334155;color:#64748b;cursor:default}
 .cell{background:#0f172a;border-radius:.25rem;padding:.25rem .4rem;display:flex;align-items:center;gap:.3rem;font-size:.74rem}
 .cn{width:1.6rem;color:var(--sub)}.cv{width:3.2rem;font-weight:600}
 .bar{flex:1;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
@@ -263,7 +264,8 @@ async function fetchData(){
     (d.modules||[]).forEach(mod=>{
       let cells='';
       const bal=mod.bal||0;
-      const tgt=Math.round(d.lowCell*1000)+5;   // bleed target = just above pack low cell
+      const tgt=d.bleedTgt;   // pack-level policy (PackManager::suggestedBleedTargetMv)
+      const myHigh=Math.round(Math.max(...(mod.cells||[0]))*1000);   // this module's top cell, mV
       (mod.cells||[]).forEach((v,i)=>{
         const bz=(bal>>i)&1;
         cells+=`<div class="cell${bz?' baln':''}"><span class="cn">C${i+1}${bz?' ▽':''}</span><span class="cv ${vc(v)}">${v.toFixed(3)}</span><div class="bar"><div class="bf" style="width:${barPct(v)}%;background:${v<3.0?'#ef4444':v<3.3?'#f59e0b':'#22c55e'}"></div></div></div>`;
@@ -274,7 +276,9 @@ async function fetchData(){
         <div class="temps">T1: ${mod.t1.toFixed(1)}C &nbsp; T2: ${mod.t2.toFixed(1)}C${mod.faulted?' &nbsp; <span class="err">[FAULT]</span>':''}</div>
         <div class="balctl">${(mod.baltgt>0)
           ? `<button class="bbtn stop" onclick="doBal(${mod.bus},${mod.addr},0)">Stop bleed (set ${mod.baltgt}mV)</button>`
-          : `<button class="bbtn" onclick="doBal(${mod.bus},${mod.addr},${tgt})">Bleed ▼ to ${tgt}mV</button>`}</div>
+          : (myHigh>tgt)
+            ? `<button class="bbtn" onclick="doBal(${mod.bus},${mod.addr},${tgt})">Bleed ▼ to ${tgt}mV</button>`
+            : `<span class="bbtn muted">in range (&le;${tgt}mV)</span>`}</div>
       </div>`;
     });
   } catch(e){}
@@ -427,6 +431,7 @@ bool WiFiManager::begin()
         doc["packV"]      = bms.getPackVoltage();
         doc["lowCell"]    = bms.getLowCellVolt();
         doc["highCell"]   = bms.getHighCellVolt();
+        doc["bleedTgt"]   = bms.suggestedBleedTargetMv();   // mV, pack-low + margin
         doc["avgTemp"]    = bms.getAvgTemperature();
         doc["soc"]        = bms.getSoCPercent();
         doc["numModules"] = bms.getNumModules();

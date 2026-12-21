@@ -79,6 +79,14 @@ public:
     void setBalanceInhibit(bool inhibit);
     bool getBalanceInhibit()      const;
 
+    // Suggested passive-bleed target in mV: bleed the high cells down to just
+    // above the pack's lowest cell. The margin is hysteresis so we aim a touch
+    // above the absolute floor rather than chasing it. Pack-level policy, so
+    // every trigger surface (web, SDO, serial) uses the same number instead of
+    // each re-deriving it. The transport layer (e.g. i3) just applies it.
+    static constexpr int BLEED_MARGIN_MV = 5;
+    int  suggestedBleedTargetMv() const;
+
     // Serial console debug output
     void printPackSummary();
     void printPackDetails();
