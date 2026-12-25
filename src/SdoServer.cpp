@@ -31,6 +31,16 @@ static inline int32_t  milliAmps(float a)     { return (int32_t)(a * 1000.0f); }
 static inline int16_t  deciDegC(float t)      { return (int16_t)(t * 10.0f); }
 static inline uint16_t deciPercent(float pct) { return (uint16_t)(pct * 10.0f); }
 
+// Copy a C string into a fixed 12-byte NUL-padded field (truncates at 12).
+static inline void putLabel(uint8_t *p, const char *s)
+{
+    char tmp[12];
+    memset(tmp, 0, sizeof(tmp));
+    if (s)
+        strncpy(tmp, s, sizeof(tmp));
+    memcpy(p, tmp, sizeof(tmp));
+}
+
 SdoServer::SdoServer()
     : bufLen_(0), bufPos_(0), toggle_(false), active_(false),
       curIndex_(0), curSub_(0)
@@ -140,6 +150,100 @@ uint16_t SdoServer::buildTemps(uint8_t *out)
     return pos;   // = 2 * total_temps
 }
 
+// 0x2020 Pack Detail - one coherent snapshot of every live module (geometry,
+// faults, balance mask, temps, cells) with its header counts. Built in a single
+// pass so a module dropping out cannot misalign it the way separate cell/temp
+// transfers could. source_id = getBus() (the HTTP "bus" number; never renumbered).
+uint16_t SdoServer::buildPackDetail(uint8_t *out)
+{
+    uint16_t pos = 8;        // header filled in after the module count is known
+    uint8_t  moduleCount = 0;
+
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
+        BMSModule &m = bms.getModule(g);
+        if (!m.isExisting())
+            continue;
+        uint8_t nc = m.getNumCells();
+        uint8_t nt = m.getNumTemps();
+        out[pos + 0] = (uint8_t)m.getBus();        // source_id (== HTTP "bus")
+        out[pos + 1] = (uint8_t)m.getAddress();
+        out[pos + 2] = nc;
+        out[pos + 3] = nt;
+        out[pos + 4] = m.getFaults();
+        out[pos + 5] = m.getAlerts();
+        put16(&out[pos + 6], m.getBalanceMask());
+        uint16_t rp = pos + 8;
+        for (int t = 0; t < nt; t++) {
+            put16(&out[rp], (uint16_t)deciDegC(m.getTemperature(t)));
+            rp += 2;
+        }
+        for (int c = 0; c < nc; c++) {
+            put16(&out[rp], milliVolts(m.getCellVoltage(c)));
+            rp += 2;
+        }
+        pos = rp;
+        moduleCount++;
+    }
+
+    uint16_t configured = (uint16_t)settings.numSeries * (uint16_t)settings.numParallel;
+    uint32_t age        = bms.packDataAgeMs();
+    out[0] = 1;                                                  // version
+    out[1] = moduleCount;
+    out[2] = (configured > 255) ? 255 : (uint8_t)configured;    // configured modules
+    out[3] = 0;                                                 // reserved
+    put16(&out[4], (age > 0xFFFF) ? 0xFFFF : (uint16_t)age);    // data_age_ms
+    put16(&out[6], 0);                                          // reserved
+    return pos;
+}
+
+// 0x2021 Names - human labels, read only when the module set changes. The
+// source label is sent ONCE per source_id (not repeated per module); the slave
+// label genuinely varies per module, so it stays keyed by (source_id, addr).
+uint16_t SdoServer::buildNames(uint8_t *out)
+{
+    // Part 1: distinct sources, each label once, keyed by source_id (== bus).
+    uint16_t pos = 2;        // [0]=version [1]=source_count
+    uint8_t  sourceCount = 0;
+    uint8_t  seen[BMS_MAX_MODULES];
+
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
+        BMSModule &m = bms.getModule(g);
+        if (!m.isExisting())
+            continue;
+        uint8_t sid = (uint8_t)m.getBus();
+        bool dup = false;
+        for (int i = 0; i < sourceCount; i++)
+            if (seen[i] == sid) { dup = true; break; }
+        if (dup)
+            continue;
+        if (sourceCount < (int)sizeof(seen))
+            seen[sourceCount] = sid;
+        out[pos++] = sid;
+        putLabel(&out[pos], bms.getSourceLabel(sid));
+        pos += 12;
+        sourceCount++;
+    }
+    out[1] = sourceCount;
+
+    // Part 2: per-module slave label, keyed by (source_id, addr).
+    uint16_t mcPos = pos++;      // module_count byte, filled after the loop
+    uint8_t  moduleCount = 0;
+    for (int g = 1; g <= bms.getPoolCount(); g++) {
+        BMSModule &m = bms.getModule(g);
+        if (!m.isExisting())
+            continue;
+        out[pos++] = (uint8_t)m.getBus();
+        out[pos++] = (uint8_t)m.getAddress();
+        putLabel(&out[pos], m.getLocalLabel());
+        pos += 12;
+        moduleCount++;
+    }
+    out[mcPos] = moduleCount;
+
+    out[0] = 1;                  // version
+    return pos;
+}
+
 uint16_t SdoServer::buildSummary(uint8_t *out)
 {
     memset(out, 0, 36);
@@ -226,9 +330,11 @@ void SdoServer::handleInitiateUpload(uint16_t index, uint8_t sub)
         len = buildSummary(buf_);
     else if (index == 0x2010) len = buildCells(buf_);
     else if (index == 0x2011) len = buildTemps(buf_);
+    else if (index == 0x2020) len = buildPackDetail(buf_);
+    else if (index == 0x2021) len = buildNames(buf_);
     else { sendAbort(index, sub, SDO_ABORT_NO_OBJECT); return; }
 
-    // All three are > 4 bytes -> segmented upload.
+    // All are > 4 bytes -> segmented upload.
     bufLen_   = len;
     bufPos_   = 0;
     toggle_   = false;

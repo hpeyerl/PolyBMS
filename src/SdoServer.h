@@ -11,18 +11,25 @@
 //   0x2002  Pack Summary    DOMAIN, segmented  (36-byte packed struct)
 //   0x2010  Cell Voltages   DOMAIN, segmented  (total_cells x U16 LE mV)
 //   0x2011  Temperatures    DOMAIN, segmented  (total_temps x I16 LE 0.1C)
+//   0x2020  Pack Detail     DOMAIN, segmented  (one coherent per-module snapshot)
+//   0x2021  Names           DOMAIN, segmented  (source + per-module labels)
 // Everything is sized off the runtime module count, so the same code serves
 // any series count with no changes.
+//
+// INVARIANT (front/rear CSC tagging depends on it): a record's source_id is
+// getBus() - the SAME number PolyBMS reports as "bus" over HTTP today. It is
+// never renumbered.
 // =============================================================================
 #include <stdint.h>
 #include "bms_config.h"
-#include "model/BMSModule.h"     // BMS_MAX_CELLS
+#include "model/BMSModule.h"     // BMS_MAX_CELLS / BMS_MAX_TEMPS
 #include "pool/pool_config.h"    // BMS_MAX_MODULES (pool capacity)
 #include "can/ICanBackend.h"     // CanFrame (not used directly; kept for parity)
 
-// Largest segmented object = cell-voltage domain: 2 bytes * worst-case cell count
-// (every pool slot filled to the max per-module geometry).
-#define SDO_BUF_MAX  (2 * BMS_MAX_MODULES * BMS_MAX_CELLS)
+// Largest segmented object is Pack Detail (0x2020): an 8-byte header plus a
+// per-module record of 8 + 2*temps + 2*cells for every pool slot at max
+// geometry. This dominates the cell/temp/names objects, so it sizes the buffer.
+#define SDO_BUF_MAX  (8 + BMS_MAX_MODULES * (8 + 2 * BMS_MAX_TEMPS + 2 * BMS_MAX_CELLS))
 
 class SdoServer {
 public:
@@ -50,6 +57,8 @@ private:
     uint16_t buildSummary(uint8_t *out);
     uint16_t buildCells(uint8_t *out);
     uint16_t buildTemps(uint8_t *out);
+    uint16_t buildPackDetail(uint8_t *out);   // 0x2020 - coherent per-module snapshot
+    uint16_t buildNames(uint8_t *out);        // 0x2021 - source + per-module labels
 
     // Response emitters (all send on the vehicle bus at 0x585).
     void send(const uint8_t resp[8]);
