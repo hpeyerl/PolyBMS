@@ -382,32 +382,47 @@ setInterval(fetchLog, 2000);
 // ---------------------------------------------------------------------------
 // WiFiManager
 // ---------------------------------------------------------------------------
-WiFiManager::WiFiManager() : running(false), ipAddr("") {}
+// Rescue-AP identity: a DISTINCT name from the STA target, so a failed STA
+// connect never spawns a twin of the network we are trying to join. Uses the
+// AP_SSID/AP_PASSWORD convention (override in secrets.h); defaulted here so the
+// build still works without them.
+#ifndef AP_SSID
+#define AP_SSID      "polybms-setup"
+#endif
+#ifndef AP_PASSWORD
+#define AP_PASSWORD  "polybms-setup"   // >= 8 chars for WPA2; override in secrets.h
+#endif
+
+// STA supervisor timing.
+static const uint32_t STA_RETRY_MS      = 15000;  // re-kick a stalled connect
+static const uint32_t RESCUE_GRACE_MS   = 30000;  // no-connect-since-boot before rescue AP
+
+WiFiManager::WiFiManager()
+    : running(false), servicesUp_(false), everConnected_(false),
+      rescueApUp_(false), staStartMs_(0), lastRetryMs_(0), ipAddr("") {}
 
 bool WiFiManager::begin()
 {
+    servicesUp_    = false;
+    everConnected_ = false;
+    rescueApUp_    = false;
+
     if (settings.wifiMode == 1) {
-        // Station mode - connect to existing AP
+        // Station mode - NON-BLOCKING. Kick the connect and return; loop() does
+        // the waiting, so CAN and pack protection are never stalled at boot. We
+        // never fall back to an AP that clones the STA SSID - a failed connect
+        // just keeps retrying, and superviseSta() raises a distinct rescue AP.
+        WiFi.persistent(false);
         WiFi.mode(WIFI_STA);
+        WiFi.setAutoReconnect(true);
+        WiFi.setHostname(OTA_HOSTNAME);
         WiFi.begin(settings.wifiSSID[0] ? settings.wifiSSID : STA_SSID,
                    settings.wifiPass[0]  ? settings.wifiPass  : STA_PASSWORD);
-        Logger::info("WiFi STA: connecting to SSID=%s ...", settings.wifiSSID);
-        uint32_t start = millis();
-        while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
-            delay(500);
-        }
-        if (WiFi.status() == WL_CONNECTED) {
-            ipAddr = WiFi.localIP().toString();
-            Logger::console("WiFi STA: connected, IP=%s", ipAddr.c_str());
-        } else {
-            Logger::warn("WiFi STA: connection failed, falling back to AP mode");
-            WiFi.disconnect();
-            WiFi.mode(WIFI_AP);
-            WiFi.softAP(settings.wifiSSID[0] ? settings.wifiSSID : STA_SSID,
-                        settings.wifiPass[0]  ? settings.wifiPass  : STA_PASSWORD);
-            ipAddr = WiFi.softAPIP().toString();
-            Logger::info("WiFi AP fallback: IP=%s", ipAddr.c_str());
-        }
+        staStartMs_ = lastRetryMs_ = millis();
+        ipAddr = "connecting";
+        Logger::info("WiFi STA: connecting to SSID=%s (non-blocking)...", settings.wifiSSID);
+        // Services (web/OTA/GVRET) are deferred to the first connect; fall
+        // through to register the web routes now (they need no network).
     } else {
         // Access point mode
         WiFi.mode(WIFI_AP);
@@ -715,6 +730,23 @@ bool WiFiManager::begin()
         req->send(404, "text/plain", "Not found");
     });
 
+    // Manager is active either way so loop() gets serviced. In AP mode the
+    // interface already has an IP, so start the net services now; in STA mode
+    // they are deferred until superviseSta() sees the first connect.
+    running = true;
+    if (settings.wifiMode == 1)
+        return true;
+
+    startNetServices();
+    return true;
+}
+
+// Start the web server, OTA and GVRET. Requires an interface with an IP.
+void WiFiManager::startNetServices()
+{
+    if (servicesUp_)
+        return;
+
     // --- ArduinoOTA (espota / pio -t upload) — shares the OTA slots with the
     // HTTP /update path; only one runs at a time. Serviced from loop() and
     // gated to at-rest via otaSafeNow().
@@ -727,23 +759,25 @@ bool WiFiManager::begin()
     ArduinoOTA.begin();
     s_otaReady = true;
 
-    server->begin();
+    if (server)
+        server->begin();
     gvret.begin();          // GVRET/SavvyCAN: TCP :23 + UDP announce :17222
-    running = true;
+    servicesUp_ = true;
     Logger::console("HTTP server started: http://%s", ipAddr.c_str());
-    return true;
 }
 
 void WiFiManager::end()
 {
     gvret.stop();
     if (server) { server->end(); delete server; server = nullptr; }
-    if (settings.wifiMode == 1)
-        WiFi.disconnect(true);
-    else
-        WiFi.softAPdisconnect(true);
+    // Tear down both roles - STA mode may also have a rescue AP up (AP_STA).
+    WiFi.disconnect(true);
+    WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
-    running = false;
+    running        = false;
+    servicesUp_    = false;
+    everConnected_ = false;
+    rescueApUp_    = false;
     Logger::info("WiFi stopped");
 }
 
@@ -751,9 +785,68 @@ bool   WiFiManager::isRunning() const { return running; }
 String WiFiManager::getIP()     const { return ipAddr; }
 void   WiFiManager::loop()
 {
+    // STA mode supervises its own connection; AP mode is up from begin().
+    if (settings.wifiMode == 1)
+        superviseSta();
+
+    if (!servicesUp_)
+        return;   // nothing bound to the network yet
+
     // Service espota only while the pack is at rest (see otaSafeNow); a flash
     // attempt under load simply won't be accepted until current stops.
     if (s_otaReady && otaSafeNow())
         ArduinoOTA.handle();
     gvret.loop();   // service GVRET: announce, accept SavvyCAN, drain frames
+}
+
+// STA connection manager, ticked from loop(). Non-blocking throughout: it never
+// delays, so CAN and pack protection keep running regardless of WiFi state.
+void WiFiManager::superviseSta()
+{
+    bool connected = (WiFi.status() == WL_CONNECTED);
+
+    if (connected) {
+        if (!everConnected_) {
+            everConnected_ = true;
+            ipAddr = WiFi.localIP().toString();
+            Logger::console("WiFi STA: connected, IP=%s", ipAddr.c_str());
+            // If a rescue AP was raised while we were offline, drop it and go
+            // back to pure STA now that the real network is up.
+            if (rescueApUp_) {
+                WiFi.softAPdisconnect(true);
+                WiFi.mode(WIFI_STA);
+                rescueApUp_ = false;
+                Logger::info("WiFi: rescue AP down, STA connected");
+            }
+            startNetServices();
+        } else if (ipAddr != WiFi.localIP().toString()) {
+            ipAddr = WiFi.localIP().toString();   // DHCP lease changed
+        }
+        return;
+    }
+
+    // Not connected. Keep re-kicking the connect; setAutoReconnect handles most
+    // drops, but an explicit retry covers "AP was never there at boot".
+    uint32_t now = millis();
+    if (now - lastRetryMs_ >= STA_RETRY_MS) {
+        lastRetryMs_ = now;
+        WiFi.reconnect();
+        Logger::info("WiFi STA: still connecting to SSID=%s ...", settings.wifiSSID);
+    }
+
+    // If we have NEVER connected since begin() and the grace window has passed,
+    // bring up a distinct-named rescue AP (AP_STA) so the device stays reachable
+    // for reconfiguration while STA keeps trying underneath. We never raise it
+    // after a successful connect - a later drop just reconnects.
+    if (!everConnected_ && !rescueApUp_ && (now - staStartMs_ >= RESCUE_GRACE_MS)) {
+        WiFi.mode(WIFI_AP_STA);
+        if (WiFi.softAP(AP_SSID, AP_PASSWORD)) {
+            rescueApUp_ = true;
+            ipAddr = WiFi.softAPIP().toString();
+            Logger::warn("WiFi STA unreachable; rescue AP up: SSID=%s IP=%s",
+                         AP_SSID, ipAddr.c_str());
+            // The web UI/OTA/GVRET can serve on the rescue AP too.
+            startNetServices();
+        }
+    }
 }
