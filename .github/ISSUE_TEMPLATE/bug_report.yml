@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in PolyBMS is not working as expected.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: authorship
+    attributes:
+      label: Authorship
+      description: >
+        How was this report written? We read human-authored reports with extra
+        attention -- please answer honestly. See CONTRIBUTING.md.
+      options:
+        - Human-authored (no AI, or only trivial autocomplete)
+        - AI-assisted (a person directed and reviewed; an AI helped write it)
+        - AI-authored (an AI agent produced it end to end)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what actually happened.
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Board / firmware
+      description: Target env (e.g. t_2can_fd, m5dial) and the git rev from the boot log.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / output
+      description: Relevant serial or web log lines. Do not paste secrets.
+      render: text
+    validations:
+      required: false

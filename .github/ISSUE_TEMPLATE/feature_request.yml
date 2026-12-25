@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an idea or enhancement for PolyBMS.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: authorship
+    attributes:
+      label: Authorship
+      description: >
+        How was this request written? We read human-authored requests with extra
+        attention -- please answer honestly. See CONTRIBUTING.md.
+      options:
+        - Human-authored (no AI, or only trivial autocomplete)
+        - AI-assisted (a person directed and reviewed; an AI helped write it)
+        - AI-authored (an AI agent produced it end to end)
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you want
+      description: The capability you'd like, and the problem it solves.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Hardware, CSC variant, or use case this applies to, if relevant.
+    validations:
+      required: false
