@@ -9,11 +9,18 @@ When you open a **pull request** or an **issue**, tell us whether it was written
 by a human, written with AI assistance, or produced end to end by an AI agent.
 The PR template and the issue forms have a required field for this.
 
-We ask because we **give human-authored reports and PRs extra attention**. That
-is not a ban on AI-assisted contributions -- they are welcome, and much of this
-project is built with them. It is about triage: a human who hit a real problem
-on real hardware, in their own words, is a signal we want to prioritize, and
-knowing the origin helps us read a contribution in the right light.
+Why we ask -- it changes how we **review**, not whether you are welcome:
+
+- **Human-authored** reports and PRs are **prioritized and trusted as a strong
+  signal**. Someone who hit a real problem on real hardware, in their own words,
+  is exactly who we most want to hear from.
+- **AI-authored** contributions get **extra verification before they are trusted
+  or merged**. An AI agent can produce confident, plausible-looking firmware
+  changes that were never run on a pack -- so we check those harder.
+
+This is not a ban on AI tooling. AI-assisted work is welcome, and much of this
+project is built with it. Knowing the origin just lets us read each contribution
+in the right light.
 
 Please answer honestly. "AI-assisted" means a person directed the work and
 reviewed the result; "AI-authored" means an agent produced it with little or no

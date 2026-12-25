@@ -1,6 +1,7 @@
 <!--
 Thanks for contributing to PolyBMS. Please fill in the Authorship section below
--- it is required. See CONTRIBUTING.md for why we ask.
+-- it is required. AI-authored PRs get extra verification before merge;
+human-authored PRs are prioritized. See CONTRIBUTING.md for why.
 -->
 
 ## What this changes

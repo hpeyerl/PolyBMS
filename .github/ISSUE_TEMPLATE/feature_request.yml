@@ -7,8 +7,8 @@ body:
     attributes:
       label: Authorship
       description: >
-        How was this request written? We read human-authored requests with extra
-        attention -- please answer honestly. See CONTRIBUTING.md.
+        How was this request written? AI-authored requests get extra verification;
+        human-authored ones are prioritized. Please answer honestly. See CONTRIBUTING.md.
       options:
         - Human-authored (no AI, or only trivial autocomplete)
         - AI-assisted (a person directed and reviewed; an AI helped write it)

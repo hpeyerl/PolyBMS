@@ -7,8 +7,8 @@ body:
     attributes:
       label: Authorship
       description: >
-        How was this report written? We read human-authored reports with extra
-        attention -- please answer honestly. See CONTRIBUTING.md.
+        How was this report written? AI-authored reports get extra verification;
+        human-authored ones are prioritized. Please answer honestly. See CONTRIBUTING.md.
       options:
         - Human-authored (no AI, or only trivial autocomplete)
         - AI-assisted (a person directed and reviewed; an AI helped write it)
