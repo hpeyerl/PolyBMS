@@ -1,0 +1,97 @@
+VERSION "PolyBMS vehicle-bus CAN interface"
+
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: PolyBMS Vehicle Dashboard
+
+
+BO_ 883 VEH_CellSummary: 8 PolyBMS
+ SG_ MinCellVolt : 0|16@1+ (1,0) [0|5000] "mV" Vehicle
+ SG_ MaxCellVolt : 16|16@1+ (1,0) [0|5000] "mV" Vehicle
+ SG_ MinCellTemp : 32|16@1+ (1,-273) [-40|120] "degC" Vehicle
+ SG_ MaxCellTemp : 48|16@1+ (1,-273) [-40|120] "degC" Vehicle
+
+BO_ 849 VEH_Limits: 8 PolyBMS
+ SG_ ChargeVoltLimit : 0|16@1- (0.1,0) [0|1000] "V" Vehicle
+ SG_ ChargeCurrentLimit : 16|16@1- (0.1,0) [-3200|3200] "A" Vehicle
+ SG_ DischargeCurrentLimit : 32|16@1- (0.1,0) [-3200|3200] "A" Vehicle
+ SG_ DischargeVoltLimit : 48|16@1- (0.1,0) [0|1000] "V" Vehicle
+
+BO_ 853 VEH_SoC: 8 PolyBMS
+ SG_ SoC : 0|16@1+ (1,0) [0|100] "%" Vehicle
+ SG_ SoH : 16|16@1+ (1,0) [0|100] "%" Vehicle
+ SG_ SoC_HiRes : 32|32@1+ (0.01,0) [0|100] "%" Vehicle
+
+BO_ 854 VEH_PackVIT: 8 PolyBMS
+ SG_ PackVoltage : 0|16@1- (0.01,0) [0|655] "V" Vehicle
+ SG_ PackCurrent : 16|16@1- (0.1,0) [-3200|3200] "A" Vehicle
+ SG_ PackTemp : 32|16@1- (0.1,0) [-40|120] "degC" Vehicle
+
+BO_ 858 VEH_Alarms: 8 PolyBMS
+ SG_ AlarmHighCellVolt : 2|1@1+ (1,0) [0|1] "" Vehicle
+ SG_ AlarmLowCellVolt : 3|1@1+ (1,0) [0|1] "" Vehicle
+ SG_ AlarmFault : 10|1@1+ (1,0) [0|1] "" Vehicle
+
+BO_ 862 VEH_Manufacturer: 8 PolyBMS
+
+BO_ 863 VEH_BatteryInfo: 8 PolyBMS
+ SG_ OnlineCapacity : 32|16@1+ (1,0) [0|65535] "Ah" Vehicle
+
+BO_ 773 CHG_Heartbeat: 8 Vehicle
+ SG_ MeasuredCurrent : 7|16@0- (0.1,0) [-3200|3200] "A" PolyBMS
+
+BO_ 1413 SDO_Response: 8 PolyBMS
+ SG_ SdoCmd : 0|8@1+ (1,0) [0|255] "" Dashboard
+ SG_ SdoIndex : 8|16@1+ (1,0) [0|65535] "" Dashboard
+ SG_ SdoSubIndex : 24|8@1+ (1,0) [0|255] "" Dashboard
+ SG_ SdoData : 32|32@1+ (1,0) [0|4294967295] "" Dashboard
+
+BO_ 1541 SDO_Request: 8 Dashboard
+ SG_ SdoCmd : 0|8@1+ (1,0) [0|255] "" PolyBMS
+ SG_ SdoIndex : 8|16@1+ (1,0) [0|65535] "" PolyBMS
+ SG_ SdoSubIndex : 24|8@1+ (1,0) [0|255] "" PolyBMS
+ SG_ SdoData : 32|32@1+ (1,0) [0|4294967295] "" PolyBMS
+
+
+CM_ "PolyBMS vehicle-bus interface. Frames are transmitted on the configured vehicle bus (VEHICLE_BUS). Summary frames (VEH_*) go out at 1 Hz, but only while an external device (charger/inverter/vehicle) is seen ACKing the bus; otherwise TX stays silent to avoid bus-off. VEH_CellSummary/SoC/PackVIT also stop if pack data goes stale (>3 s). All VEH_* multi-byte fields are little-endian (Intel). CHG_Heartbeat current is big-endian (Motorola). SDO is a CANopen-style request/response transfer, not a fixed-signal broadcast; see the per-message comment.";
+CM_ BO_ 883 "SimpBMS/Zombieverter extended cell+temp summary. Temps on the wire are Kelvin (raw = degC + 273); the -273 offset decodes back to Celsius.";
+CM_ BO_ 849 "Charge/discharge limits (SimpBMS/Victron). Voltage limits = per-cell setpoint * detected series-cell count. Charge-current limit is a fixed 50.0 A, discharge 100.0 A in this build.";
+CM_ BO_ 853 "State of charge. SoC/SoH are whole-percent; SoC_HiRes is the same SoC at 0.01% resolution.";
+CM_ BO_ 854 "Pack voltage, current (from the external current sensor, see CHG_Heartbeat), and average pack temperature.";
+CM_ BO_ 858 "Alarm/flag frame (SimpBMS/Pylon 0x35A layout). Only the bits PolyBMS sets are defined here; all other bytes are reserved 0.";
+CM_ BO_ 862 "Manufacturer name, 8 ASCII bytes, fixed \"BMWI3BMS\". No numeric signals.";
+CM_ BO_ 863 "Battery info (Pylon 0x35F). Bytes 0-1 are the ASCII chemistry tag \"LI\". OnlineCapacity (bytes 4-5) is reported as 1 in this build.";
+CM_ BO_ 773 "Charger/current-sensor heartbeat RECEIVED by PolyBMS on the vehicle bus (0x305/0x306, or the configured chargerHeartbeatID). Presence of this frame is what lets PolyBMS start transmitting and keeps balancing enabled. Bytes 0-1 (big-endian, signed) carry measured pack current at 0.1 A/bit.";
+CM_ BO_ 1413 "CANopen SDO server response, node 5 (0x580+5). Generic SDO wire layout: byte0 command specifier, bytes1-2 object index (LE), byte3 subindex, bytes4-7 payload (expedited) or transfer control (segmented). Object dictionary: 0x2000 pack summary, 0x2002 cell block, 0x2010/0x2011 module info, 0x2020 Pack Detail, 0x2021 Names. See evj55 dashboard / BMS_SDO docs.";
+CM_ BO_ 1541 "CANopen SDO request SENT by the client (dashboard), node 5 (0x600+5). Same generic SDO wire layout as SDO_Response.";

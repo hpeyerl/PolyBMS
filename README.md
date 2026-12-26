@@ -28,6 +28,8 @@ protocols, many CAN/serial interfaces, many displays**, on a shared core.
   dashboard and a serial console.
 - **Vehicle integration.** SimpBMS/Victron summary CAN TX and a CANopen SDO
   server (for the EVJ55 dashboard), with charger-heartbeat balance inhibit.
+  The vehicle-bus frames are described in [`docs/polybms.dbc`](docs/polybms.dbc)
+  (import into SavvyCAN, CANoe, `cantools`, etc.).
 - **Active balancing.** Per-cell bleed control on i3 CSCs, commanded to a common
   pack target (the basis for source-agnostic pack balancing).
 
