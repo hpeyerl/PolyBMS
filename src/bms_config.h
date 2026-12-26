@@ -77,6 +77,9 @@
 #if __has_include("secrets.h")
   #include "secrets.h"
 #endif
+#if __has_include(<secrets/secrets.h>)	/* $HOME/.config/secrets, overrides */
+  #include <secrets/secrets.h>
+#endif
 #ifndef STA_SSID
   #define STA_SSID     "PolyBMS"
 #endif
