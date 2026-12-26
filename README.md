@@ -97,7 +97,8 @@ pio run -e t_2can_fd    # LilyGo T-2CAN-FD (ESP32-S3, TWAI + MCP2518FD, headless
 pio run -e m5dial       # M5Stack Dial     (ESP32-S3, LVGL UI + encoder)
 ```
 
-See `docs/ARCHITECTURE.md` for the design.
+See `docs/ARCHITECTURE.md` for the design, `CHANGELOG.md` for release history,
+and `RELEASING.md` for how releases are cut.
 
 ## Flash from the browser
 

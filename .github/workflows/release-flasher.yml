@@ -66,10 +66,34 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Build release notes from CHANGELOG
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VER="${TAG#v}"
+          # Pull the section between "## [VER]" and the next "## [" heading.
+          awk -v v="$VER" '
+            $0 ~ "^## \\[" v "\\]" {grab=1; next}
+            grab && /^## \[/ {exit}
+            grab {print}
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "PolyBMS $TAG." > notes.md
+          fi
+          cat >> notes.md <<'EOF'
+
+          ---
+          Flash from the browser: https://hpeyerl.github.io/PolyBMS/flasher/
+          Each `polybms-<board>-factory.bin` is a full image for offset 0x0
+          (bootloader + partitions + app), flashable with esptool at `0x0`.
+          EOF
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -78,12 +102,7 @@ jobs:
           name: ${{ github.event.inputs.tag || github.ref_name }}
           make_latest: true
           files: dist/*-factory.bin
-          body: |
-            PolyBMS firmware for the web installer and manual flashing.
-
-            Flash from the browser: https://hpeyerl.github.io/PolyBMS/flasher/
-            Each `polybms-<board>-factory.bin` is a full image for offset 0x0
-            (bootloader + partitions + app), flashable with esptool at `0x0`.
+          body_path: notes.md
 
   # Republish the Pages site so the web flasher serves the new images from
   # its own origin (see pages.yml for why release URLs can't be used).
